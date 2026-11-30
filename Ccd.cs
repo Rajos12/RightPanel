@@ -116,7 +116,7 @@ namespace RightPanel
         {
             if (Marshal.SizeOf(typeof(Link)) != 72 || Marshal.SizeOf(typeof(Mode)) != 64 ||
                 Marshal.SizeOf(typeof(TargetName)) != 420 || Marshal.SizeOf(typeof(SourceName)) != 84)
-                throw new TypeLoadException("Неверный размер структуры Win32 CCD.");
+                throw new TypeLoadException(L.Text("Неверный размер структуры Win32 CCD.", "Unexpected Win32 CCD structure size."));
         }
 
         private sealed class State
@@ -145,7 +145,7 @@ namespace RightPanel
             {
                 uint np, nm;
                 Check(GetDisplayConfigBufferSizes(QueryFlags, out np, out nm), "GetDisplayConfigBufferSizes");
-                if (np > MaxPaths || nm > MaxModes) throw new InvalidDataException("Слишком много путей CCD.");
+                if (np > MaxPaths || nm > MaxModes) throw new InvalidDataException(L.Text("Слишком много путей CCD.", "Too many CCD paths."));
                 Link[] links = new Link[np]; Mode[] modes = new Mode[nm];
                 int rc = QueryDisplayConfig(QueryFlags, ref np, links, ref nm, modes, IntPtr.Zero);
                 if (rc == 122) continue;
@@ -153,7 +153,7 @@ namespace RightPanel
                 Array.Resize(ref links, (int)np); Array.Resize(ref modes, (int)nm);
                 return new State { Links=links, Modes=modes };
             }
-            throw new InvalidOperationException("Список дисплеев изменяется. Повторите после завершения подключения.");
+            throw new InvalidOperationException(L.Text("Список дисплеев изменяется. Повторите после завершения подключения.", "The display list is changing. Try again when the connection is ready."));
         }
         private static bool ValidMode(State s, int index, uint type)
         { return index >= 0 && index < s.Modes.Length && s.Modes[index].Type == type; }
@@ -206,9 +206,9 @@ namespace RightPanel
         private static int UniqueDisplay(Display[] displays, string device)
         {
             int index=Array.FindIndex(displays,d=>string.Equals(d.Device,device,StringComparison.OrdinalIgnoreCase));
-            if(index < 0) throw new InvalidOperationException("Дисплей недоступен: " + device);
-            if(displays[index].Cloned) throw new InvalidOperationException("Этот источник Windows сейчас используется группой дублирования.");
-            if(displays[index].Rotation != 1) throw new InvalidOperationException("Для этого профиля нужна обычная ориентация экрана.");
+            if(index < 0) throw new InvalidOperationException(L.Text("Дисплей недоступен: ", "Display unavailable: ") + device);
+            if(displays[index].Cloned) throw new InvalidOperationException(L.Text("Этот источник Windows сейчас используется группой дублирования.", "This Windows display source is currently part of a clone group."));
+            if(displays[index].Rotation != 1) throw new InvalidOperationException(L.Text("Для этого профиля нужна обычная ориентация экрана.", "This profile requires the default screen orientation."));
             return index;
         }
         private static bool TimingMatches(Display d, int width, int height, double hz)
@@ -228,7 +228,7 @@ namespace RightPanel
                 if(TimingMatches(active[index],physicalWidth,physicalHeight,hz)) return;
                 Thread.Sleep(70);
             }
-            throw new InvalidOperationException("Драйвер выбрал другой физический режим: " + active[index]);
+            throw new InvalidOperationException(L.Text("Драйвер выбрал другой физический режим: ", "The driver selected a different physical mode: ") + active[index]);
         }
         public static bool Matches(Display d,int x,int y,int width,int height,int physicalWidth,int physicalHeight,double hz)
         {
@@ -241,12 +241,12 @@ namespace RightPanel
         private static State PlanRegion(string device,int x,int y,int width,int height,int physicalWidth,int physicalHeight,double hz)
         {
             if(x<0 || y<0 || width<=0 || height<=0 || (long)x+width>physicalWidth || (long)y+height>physicalHeight)
-                throw new ArgumentOutOfRangeException("region","Рабочая область выходит за края физического сигнала.");
+                throw new ArgumentOutOfRangeException("region",L.Text("Рабочая область выходит за края физического сигнала.", "The working area extends beyond the physical signal."));
             State state=Query(); Display[] displays=Displays(state); int i=UniqueDisplay(displays,device);
             Link path=state.Links[i];
-            if(!TimingMatches(displays[i],physicalWidth,physicalHeight,hz)) throw new InvalidOperationException("Запрошенный физический режим сейчас не активен.");
+            if(!TimingMatches(displays[i],physicalWidth,physicalHeight,hz)) throw new InvalidOperationException(L.Text("Запрошенный физический режим сейчас не активен.", "The requested physical mode is not active."));
             if(!path.Virtual || !ValidMode(state,path.ImageIndex,3) || !ValidMode(state,path.SourceIndex,1))
-                throw new NotSupportedException("Драйвер не предоставил этому дисплею виртуальный режим CCD.");
+                throw new NotSupportedException(L.Text("Драйвер не предоставил этому дисплею виртуальный режим CCD.", "The driver did not expose a virtual CCD mode for this display."));
             // DWM renders the source at the logical size and places it on an equally sized rectangle.
             // The complete VidPn surface has the signal's active dimensions, including the damaged strip.
             state.Modes[path.SourceIndex].Source.Width=(uint)width;
@@ -268,7 +268,7 @@ namespace RightPanel
             candidate.Set(Apply);
             Display[] read=Read(); Display actual=read[UniqueDisplay(read,device)];
             if(!Matches(actual,x,y,width,height,physicalWidth,physicalHeight,hz))
-                throw new InvalidOperationException("Фактические параметры после SetDisplayConfig отличаются: "+actual);
+                throw new InvalidOperationException(L.Text("Фактические параметры после SetDisplayConfig отличаются: ", "Actual settings after SetDisplayConfig differ: ")+actual);
         }
         public static void PersistCurrent() { Query().Set(Apply | Save); }
 
@@ -284,7 +284,7 @@ namespace RightPanel
         private static T[] ReadArray<T>(BinaryReader input,int limit) where T:struct
         {
             int count=input.ReadInt32();
-            if(count<1 || count>limit) throw new InvalidDataException("Неверное количество записей CCD.");
+            if(count<1 || count>limit) throw new InvalidDataException(L.Text("Неверное количество записей CCD.", "Invalid number of CCD records."));
             int size=checked(count*Marshal.SizeOf(typeof(T)));
             byte[] raw=input.ReadBytes(size);
             if(raw.Length!=size) throw new EndOfStreamException();
@@ -306,7 +306,7 @@ namespace RightPanel
                 foreach(Link path in s.Links)
                 {
                     string id=TargetInfo(path).Path;
-                    if(string.IsNullOrEmpty(id)) throw new InvalidOperationException("Монитор не сообщил постоянный путь устройства.");
+                    if(string.IsNullOrEmpty(id)) throw new InvalidOperationException(L.Text("Монитор не сообщил постоянный путь устройства.", "The monitor did not report a persistent device path."));
                     w.Write(id);
                 }
                 w.Flush();
@@ -318,19 +318,19 @@ namespace RightPanel
         private static State Decode(byte[] snapshot)
         {
             if(snapshot==null || snapshot.Length<48 || snapshot.Length>1024*1024)
-                throw new InvalidDataException("Повреждён снимок конфигурации дисплеев.");
+                throw new InvalidDataException(L.Text("Повреждён снимок конфигурации дисплеев.", "The display configuration snapshot is corrupt."));
             int end=snapshot.Length-32;
             using(var hash=System.Security.Cryptography.SHA256.Create())
                 if(!hash.ComputeHash(snapshot,0,end).SequenceEqual(snapshot.Skip(end)))
-                    throw new InvalidDataException("Контрольная сумма снимка конфигурации неверна.");
+                    throw new InvalidDataException(L.Text("Контрольная сумма снимка конфигурации неверна.", "The display configuration snapshot checksum is invalid."));
             using(var input=new BinaryReader(new MemoryStream(snapshot,0,end,false)))
             {
-                if(input.ReadInt32()!=SnapshotMagic) throw new InvalidDataException("Неизвестный формат снимка CCD.");
+                if(input.ReadInt32()!=SnapshotMagic) throw new InvalidDataException(L.Text("Неизвестный формат снимка CCD.", "Unknown CCD snapshot format."));
                 State s=new State {Links=ReadArray<Link>(input,MaxPaths), Modes=ReadArray<Mode>(input,MaxModes)};
                 s.Targets=new string[s.Links.Length];
                 for(int i=0;i<s.Targets.Length;++i) s.Targets[i]=input.ReadString();
                 if(input.BaseStream.Position!=end || s.Targets.Distinct(StringComparer.OrdinalIgnoreCase).Count()!=s.Links.Length)
-                    throw new InvalidDataException("Некорректный список мониторов в снимке.");
+                    throw new InvalidDataException(L.Text("Некорректный список мониторов в снимке.", "Invalid monitor list in the snapshot."));
                 return s;
             }
         }
@@ -339,26 +339,26 @@ namespace RightPanel
         {
             string[] devices=live.Links.Select(p=>TargetInfo(p).Path).ToArray();
             if(live.Links.Length!=saved.Links.Length || devices.Distinct(StringComparer.OrdinalIgnoreCase).Count()!=devices.Length)
-                throw new InvalidOperationException("Набор подключённых дисплеев изменился. Возвратите исходное подключение.");
+                throw new InvalidOperationException(L.Text("Набор подключённых дисплеев изменился. Возвратите исходное подключение.", "The set of connected displays has changed. Reconnect the original displays."));
             for(int i=0;i<saved.Links.Length;++i)
             {
                 int liveIndex=Array.FindIndex(devices,id=>StringComparer.OrdinalIgnoreCase.Equals(id,saved.Targets[i]));
-                if(liveIndex<0) throw new InvalidOperationException("Исходный монитор сейчас не подключён.");
+                if(liveIndex<0) throw new InvalidOperationException(L.Text("Исходный монитор сейчас не подключён.", "The original monitor is not connected."));
                 Link current=live.Links[liveIndex], old=saved.Links[i];
                 // LUIDs are valid only until reboot. Keep the saved path graph and modes, but
                 // remap owners using the persistent PnP target and current source/target IDs.
                 if(old.Virtual!=current.Virtual)
-                    throw new InvalidOperationException("Изменились возможности драйвера на пути дисплея.");
+                    throw new InvalidOperationException(L.Text("Изменились возможности драйвера на пути дисплея.", "Driver capabilities for this display path have changed."));
                 for(int j=0;j<i;++j)
                 {
                     int other=Array.FindIndex(devices,id=>StringComparer.OrdinalIgnoreCase.Equals(id,saved.Targets[j]));
                     bool priorShared=saved.Links[j].SourceIndex==old.SourceIndex;
                     bool nowShared=live.Links[other].Source.Adapter.Equals(current.Source.Adapter) && live.Links[other].Source.Id==current.Source.Id;
-                    if(priorShared!=nowShared) throw new InvalidOperationException("Изменилась группа дублирования дисплеев.");
+                    if(priorShared!=nowShared) throw new InvalidOperationException(L.Text("Изменилась группа дублирования дисплеев.", "The display clone group has changed."));
                 }
                 int si=old.SourceIndex, ti=old.TargetIndex, di=old.ImageIndex;
                 if(!ValidMode(saved,si,1) || !ValidMode(saved,ti,2))
-                    throw new InvalidDataException("Неверные индексы режимов в снимке.");
+                    throw new InvalidDataException(L.Text("Неверные индексы режимов в снимке.", "Invalid mode indices in the snapshot."));
                 saved.Modes[si].Adapter=current.Source.Adapter; saved.Modes[si].Id=current.Source.Id;
                 saved.Modes[ti].Adapter=current.Target.Adapter; saved.Modes[ti].Id=current.Target.Id;
                 if(ValidMode(saved,di,3))
@@ -393,7 +393,7 @@ namespace RightPanel
             {
                 Display match=Array.Find(actual,d=>StringComparer.OrdinalIgnoreCase.Equals(d.TargetPath,wanted.TargetPath));
                 if(match==null || !SameGeometry(wanted,match))
-                    throw new InvalidOperationException("Драйвер не подтвердил восстановление. Ожидалось: "+wanted+"; получено: "+match);
+                    throw new InvalidOperationException(L.Text("Драйвер не подтвердил восстановление. Ожидалось: ", "The driver did not confirm restoration. Expected: ")+wanted+L.Text("; получено: ", "; received: ")+match);
             }
         }
     }

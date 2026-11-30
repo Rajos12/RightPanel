@@ -8,14 +8,14 @@ An experimental Windows utility for placing the desktop inside the working porti
 
 ## Download
 
-[Download RightPanel.exe](RightPanel.exe) · Windows 11 x64, NVIDIA GPU and driver, one active display. The executable is unsigned.
+[Download RightPanel.exe](https://github.com/Rajos12/RightPanel/releases) · Windows 11 x64, NVIDIA GPU and driver, one active display. The executable is unsigned.
 
 ## How to use
 
 1. Run RightPanel.exe and set the working area's X, Y, width, height and a refresh rate supported by your current physical connection.
-2. Select **Проверить режим**. If the picture is usable, confirm within 15 seconds. A separate process requests restoration if the trial is not confirmed.
-3. To restore a confirmed configuration, select **Восстановить** or press Ctrl+Alt+F11 while RightPanel is running. The interface reports when the hotkey cannot be registered.
-4. Profiles are saved locally. Closing the window hides the application in the system tray. Autostart is optional.
+2. Select **Test mode** / **Проверить режим**. If the picture is usable, confirm within 15 seconds. A separate process requests restoration if the trial is not confirmed.
+3. To restore a confirmed configuration, select **Restore** / **Восстановить** or press Ctrl+Alt+F11 while RightPanel is running. The interface reports when the hotkey cannot be registered.
+4. Profiles are saved locally. Closing the window hides the application in the system tray. Autostart is optional. Use the **RU / EN** selector in the top-right corner to switch languages. RightPanel remembers your choice. Pick a preset under **Accent color** / **Акцентный цвет**, or use **+** to choose your own. The accent and matching dark palette update immediately and are saved locally.
 
 The built-in example uses X=679, Y=0 and 1881 × 1080. You can enter another rectangle inside 2560 × 1080. If a custom NVIDIA mode with the same dimensions already exists, the app refuses to overwrite it. The active state and backup are stored in %LOCALAPPDATA%\RightPanel.
 

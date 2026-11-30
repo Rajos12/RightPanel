@@ -64,7 +64,7 @@ namespace RightPanel
                 return;
             }
             throw new InvalidOperationException(string.Format(CultureInfo.InvariantCulture,
-                "{0}×{1} @ {2} Гц отсутствует в списке режимов драйвера ({3} Гц).",
+                L.Text("{0}×{1} @ {2} Гц отсутствует в списке режимов драйвера ({3} Гц).", "{0}×{1} @ {2} Hz is not listed by the driver ({3} Hz)."),
                 width, height, hz, string.Join(", ", Rates(device, width, height))));
         }
     }

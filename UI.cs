@@ -11,36 +11,6 @@ using Microsoft.Win32;
 
 namespace RightPanel
 {
-    internal static class Theme
-    {
-        internal static readonly Color Canvas = Color.FromArgb(22, 24, 28);
-        internal static readonly Color Surface = Color.FromArgb(33, 37, 43);
-        internal static readonly Color Line = Color.FromArgb(64, 71, 79);
-        internal static readonly Color Ink = Color.FromArgb(237, 241, 243);
-        internal static readonly Color Muted = Color.FromArgb(169, 180, 191);
-        internal static readonly Color Mint = Color.FromArgb(130, 224, 194);
-
-        internal static Button Button(string caption, bool primary)
-        {
-            Button b = new Button();
-            b.Text = caption;
-            b.Dock = DockStyle.Fill;
-            b.FlatStyle = FlatStyle.Flat;
-            b.BackColor = primary ? Mint : Surface;
-            b.ForeColor = primary ? Canvas : Ink;
-            b.FlatAppearance.BorderColor = primary ? Mint : Line;
-            b.Cursor = Cursors.Hand;
-            b.UseVisualStyleBackColor = false;
-            return b;
-        }
-
-        internal static Label Label(string value, Color color, float size)
-        {
-            return new Label { Text = value, ForeColor = color, Font = new Font("Segoe UI", size),
-                Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true };
-        }
-    }
-
     // The preview represents the monitor's active timing in physical pixels.
     // All mode requests use the integer values; interpolation is visual only.
     internal sealed class MonitorPreview : Control
@@ -62,7 +32,6 @@ namespace RightPanel
             DoubleBuffered = true;
             Dock = DockStyle.Fill;
             BackColor = Theme.Surface;
-            AccessibleName = "Схема рабочей области монитора";
             TabStop = false;
             SetStyle(ControlStyles.ResizeRedraw, true);
             fade.Tick += delegate
@@ -87,18 +56,21 @@ namespace RightPanel
             Graphics g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             float dpi = g.DpiX / 96f;
-            float inset = 14 * dpi;
+            using (var stage = Theme.Round(ClientRectangle,15*dpi))
+            using (var background = new SolidBrush(Theme.Well))
+                g.FillPath(background,stage);
+            float inset = 13 * dpi;
             float scale = Math.Max(.001f, Math.Min((Width - 2*inset) / PanelWidth, (Height - 2*inset) / PanelHeight));
             float w = PanelWidth * scale, h = PanelHeight * scale;
             panel = new RectangleF((Width-w)/2, (Height-h)/2, w, h);
-            using (var hatch = new HatchBrush(HatchStyle.ForwardDiagonal, Color.FromArgb(85, 67, 63), Color.FromArgb(49, 42, 42)))
+            using (var hatch = new HatchBrush(HatchStyle.ForwardDiagonal, Color.FromArgb(74, 55, 58), Color.FromArgb(44, 34, 39)))
                 g.FillRectangle(hatch, panel);
             RectangleF actual = ShownArea();
             RectangleF visible = RectangleF.Intersect(panel, actual);
-            using (var bg = new SolidBrush(Color.FromArgb(35, 63, 59))) g.FillRectangle(bg, visible);
+            using (var bg = new SolidBrush(Theme.Selected)) g.FillRectangle(bg, visible);
             using (var line = new Pen(Theme.Line, dpi)) g.DrawRectangle(line, panel.X, panel.Y, panel.Width, panel.Height);
             if (visible.Width <= 0 || visible.Height <= 0) return;
-            using (var pen = new Pen(Theme.Mint, (1.2f + highlight) * dpi))
+            using (var pen = new Pen(Theme.Accent, (1.2f + highlight) * dpi))
                 g.DrawRectangle(pen, visible.X, visible.Y, visible.Width, visible.Height);
             string size = RegionPixels.Width + " × " + RegionPixels.Height;
             using (Font title = new Font("Segoe UI", 13, FontStyle.Bold))
@@ -109,9 +81,18 @@ namespace RightPanel
                         g.DrawString(size, title, brush, visible.X + (visible.Width-measure.Width)/2,
                             visible.Y + (visible.Height-measure.Height)/2);
             }
+            using (var hintFont = new Font("Segoe UI",8))
+            using (var hintBrush = new SolidBrush(Theme.Accent))
+            {
+                string hint = L.Text("Перетащите рамку", "Drag the frame");
+                SizeF hintSize = g.MeasureString(hint,hintFont);
+                if (hintSize.Width + 8 < visible.Width && visible.Height > 62*dpi)
+                    g.DrawString(hint,hintFont,hintBrush,visible.Left+(visible.Width-hintSize.Width)/2,
+                        visible.Top+visible.Height/2+12*dpi);
+            }
             float midX = visible.Left + visible.Width/2, midY = visible.Top + visible.Height/2;
             float dot = (2.5f + highlight) * dpi;
-            using (var b = new SolidBrush(Theme.Mint))
+            using (var b = new SolidBrush(Theme.Accent))
                 foreach (PointF p in new [] {new PointF(visible.Left,midY),new PointF(visible.Right,midY),
                     new PointF(midX,visible.Top),new PointF(midX,visible.Bottom)})
                     g.FillEllipse(b,p.X-dot,p.Y-dot,dot*2,dot*2);
@@ -201,21 +182,88 @@ namespace RightPanel
         private readonly Dictionary<string,int[]> saved = new Dictionary<string,int[]>(StringComparer.OrdinalIgnoreCase);
         private readonly MonitorPreview preview = new MonitorPreview();
         private readonly CheckBox startup = new CheckBox();
-        private readonly Label actual = Theme.Label("",Theme.Ink,9f);
+        private readonly Label actual = Theme.Label("",Theme.Ink,9.5f);
+        private readonly Label signal = Theme.Label("",Theme.Muted,9f);
         private readonly Label note = Theme.Label("",Theme.Muted,9f);
-        private readonly Label hotkey = Theme.Label("Восстановление   Ctrl + Alt + F11",Theme.Muted,9f);
+        private readonly Label hotkey = Theme.Label("",Theme.Muted,9f);
         private readonly NotifyIcon icon = new NotifyIcon();
         private readonly Icon panelIcon = CreatePanelIcon();
         private readonly ContextMenuStrip menu = new ContextMenuStrip();
         private readonly ToolTip tips = new ToolTip();
-        private readonly Button test = Theme.Button("Проверить режим",true);
-        private readonly Button restore = Theme.Button("Восстановить",false);
-        private readonly Button diag = Theme.Button("Диагностика",false);
-        private readonly Button save = Theme.Button("Сохранить",false);
+        private readonly Button test = Theme.Button("",ButtonStyle.Filled);
+        private readonly Button restore = Theme.Button("",ButtonStyle.Outlined);
+        private readonly Button diag = Theme.Button("",ButtonStyle.Text);
+        private readonly Button save = Theme.Button("",ButtonStyle.Outlined);
+        private readonly List<Action> themed = new List<Action>();
+        private readonly MaterialButton[] languageButtons = {
+            Theme.Button("RU",ButtonStyle.Segment), Theme.Button("EN",ButtonStyle.Segment)
+        };
         private readonly Timer tick = new Timer { Interval = 350 };
         private bool startupSync, uiSync, busy, pending, registered, quitting, refreshing, refreshAgain;
         private bool canConfirm;
         private string notice = "";
+        private Func<string> noticeText;
+        private readonly List<Action> localized = new List<Action>();
+        private bool hotkeyAttempted;
+
+        private void Style(Action update)
+        {
+            themed.Add(update);
+            update();
+        }
+
+        private void SelectAccent(Color accent)
+        {
+            try { Theme.Save(accent); }
+            catch (Exception ex) {
+                ShowError(L.Text("Не удалось сохранить цвет. ", "Could not save the accent color. ") + ex.Message);
+                return;
+            }
+            foreach (var update in themed) update();
+            Poll();
+            Invalidate(true);
+        }
+
+        private void SelectLanguage(bool english)
+        {
+            if (L.English == english) return;
+            try { L.Save(english); }
+            catch (Exception ex) {
+                ShowError(L.Text("Язык не удалось сохранить. ", "Could not save language. ") + ex.Message);
+                return;
+            }
+            UpdateLanguage();
+        }
+
+        private void Translate(Action action)
+        {
+            localized.Add(action);
+            action();
+        }
+
+        private Label Caption(string ru, string en, Color color, float size)
+        {
+            var label = Theme.Label("", color, size);
+            Translate(delegate { label.Text = L.Text(ru, en); });
+            if (color == Theme.Accent) Style(delegate { label.ForeColor = Theme.Accent; });
+            else if (color == Theme.Muted) Style(delegate { label.ForeColor = Theme.Muted; });
+            else Style(delegate { label.ForeColor = Theme.Ink; });
+            return label;
+        }
+
+        private void UpdateLanguage()
+        {
+            SuspendLayout();
+            try {
+                foreach (var update in localized) update();
+                UpdateHotkey();
+                preview.Invalidate();
+                if (noticeText != null) Notice(noticeText);
+                Poll();
+                RefreshActual();
+            } finally { ResumeLayout(true); }
+        }
+
         private readonly string profileFile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"RightPanel","profiles.xml");
 
         internal MainWindow(bool tray)
@@ -227,8 +275,8 @@ namespace RightPanel
             AutoScaleMode = AutoScaleMode.Dpi;
             AutoScaleDimensions = new SizeF(96,96);
             Font = new Font("Segoe UI",10);
-            ClientSize = new Size(602,627);
-            MinimumSize = new Size(550,555);
+            ClientSize = new Size(650,666);
+            MinimumSize = new Size(590,608);
             StartPosition = FormStartPosition.Manual;
             var screen = Screen.PrimaryScreen.WorkingArea;
             Location = new Point(Math.Max(screen.Left,screen.Left + (screen.Width-Width)*2/3),
@@ -241,10 +289,15 @@ namespace RightPanel
             startupSync = false;
             icon.Text = "RightPanel";
             icon.Icon = panelIcon;
-            menu.Items.Add("Открыть RightPanel",null,delegate { Reveal(); });
-            menu.Items.Add("Восстановить исходный режим",null,delegate { Emergency(); });
+            var openItem = menu.Items.Add("",null,delegate { Reveal(); });
+            var restoreItem = menu.Items.Add("",null,delegate { Emergency(); });
             menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add("Выход",null,delegate { quitting = true; Close(); });
+            var quitItem = menu.Items.Add("",null,delegate { quitting = true; Close(); });
+            Translate(delegate {
+                openItem.Text = L.Text("Открыть RightPanel", "Open RightPanel");
+                restoreItem.Text = L.Text("Восстановить исходный режим", "Restore original mode");
+                quitItem.Text = L.Text("Выход", "Exit");
+            });
             icon.ContextMenuStrip = menu;
             icon.DoubleClick += delegate { Reveal(); };
             icon.Visible = true;
@@ -265,82 +318,222 @@ namespace RightPanel
 
         private void LayoutControls()
         {
-            var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(18,9,18,12),
-                Margin = Padding.Empty, ColumnCount = 1, RowCount = 12 };
-            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
-            foreach (float height in new float[] {33,52,30,-1,22,25,36,39,39,38,34,32})
+            Style(delegate {
+                BackColor = Theme.Canvas;
+                ForeColor = Theme.Ink;
+                actual.ForeColor = Theme.Ink;
+                signal.ForeColor = Theme.Muted;
+                startup.ForeColor = Theme.Ink;
+                profiles.BackColor = Theme.Field;
+                profiles.ForeColor = Theme.Ink;
+                UpdateHotkey();
+            });
+            var layout = new TableLayoutPanel { Dock=DockStyle.Fill, Padding=new Padding(22,9,22,13),
+                Margin=Padding.Empty,ColumnCount=1,RowCount=8 };
+            foreach (float height in new float[] {58,73,-1,48,65,52,25,35})
                 layout.RowStyles.Add(height < 0 ? new RowStyle(SizeType.Percent,100) : new RowStyle(SizeType.Absolute,height));
             Controls.Add(layout);
-            var heading = Theme.Label("RightPanel",Theme.Ink,17);
-            heading.Font = new Font("Segoe UI Semibold",17);
-            layout.Controls.Add(heading,0,0);
-            actual.AccessibleName = "Фактические параметры активного дисплея";
-            actual.Text = "Чтение параметров дисплея…";
-            layout.Controls.Add(actual,0,1);
-            var areaTitle = Theme.Label("Рабочая область",Theme.Ink,11);
-            areaTitle.Font = new Font("Segoe UI Semibold",11);
-            layout.Controls.Add(areaTitle,0,2);
-            layout.Controls.Add(preview,0,3);
-            layout.Controls.Add(Theme.Label("Матрица 2560 × 1080   ·   Перетащите границу или введите координаты.",Theme.Muted,9),0,4);
+
+            var header = new TableLayoutPanel { Dock=DockStyle.Fill, ColumnCount=3, RowCount=1, Margin=Padding.Empty };
+            header.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+            header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,43));
+            header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+            header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,91));
+            var mark = new PictureBox { SizeMode=PictureBoxSizeMode.CenterImage, Dock=DockStyle.Fill };
+            var markImage = panelIcon.ToBitmap();
+            mark.Image = markImage;
+            mark.Disposed += delegate { markImage.Dispose(); };
+            header.Controls.Add(mark,0,0);
+            var heading = Theme.Label("RightPanel",Theme.Ink,21);
+            heading.Font = new Font("Segoe UI",21,FontStyle.Bold);
+            Style(delegate { heading.ForeColor = Theme.Ink; });
+            header.Controls.Add(heading,1,0);
+            var languages = Columns(2);
+            languages.Margin = new Padding(0,12,3,12);
+            for (int i=0;i<languageButtons.Length;i++)
+            {
+                bool english = i == 1;
+                var button = languageButtons[i];
+                button.Margin = new Padding(0);
+                button.Click += delegate { SelectLanguage(english); };
+                Translate(delegate {
+                    button.Selected = L.English == english;
+                    button.AccessibleName = english ? L.Text("Английский", "English") : L.Text("Русский", "Russian");
+                    button.Invalidate();
+                });
+                languages.Controls.Add(button,i,0);
+            }
+            header.Controls.Add(languages,2,0);
+            layout.Controls.Add(header,0,0);
+
+            var statusCard = new MaterialCard { Dock=DockStyle.Fill, ColumnCount=1,RowCount=3,
+                Padding=new Padding(15,5,15,5),Margin=new Padding(3,2,3,7) };
+            Style(delegate { statusCard.BackColor = Theme.Surface; });
+            statusCard.RowStyles.Add(new RowStyle(SizeType.Absolute,16));
+            statusCard.RowStyles.Add(new RowStyle(SizeType.Absolute,19));
+            statusCard.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+            statusCard.Controls.Add(Caption("АКТИВНЫЙ ДИСПЛЕЙ", "ACTIVE DISPLAY", Theme.Accent,8),0,0);
+            actual.Text = L.Text("Чтение параметров дисплея…", "Reading display settings…");
+            Translate(delegate { actual.AccessibleName = L.Text("Параметры активного дисплея", "Active display settings"); });
+            statusCard.Controls.Add(actual,0,1);
+            statusCard.Controls.Add(signal,0,2);
+            layout.Controls.Add(statusCard,0,1);
+
+            var area = new MaterialCard { Dock=DockStyle.Fill,ColumnCount=1,RowCount=4,
+                Padding=new Padding(12,5,12,8),Margin=new Padding(3,2,3,4) };
+            Style(delegate { area.BackColor = Theme.Surface; preview.BackColor = Theme.Surface; });
+            foreach (float height in new float[] {34,-1,23,34})
+                area.RowStyles.Add(height < 0 ? new RowStyle(SizeType.Percent,100) : new RowStyle(SizeType.Absolute,height));
+            var areaHeader = Columns(2);
+            var areaTitle = Caption("Рабочая область", "Working area", Theme.Ink,12);
+            areaTitle.Font = new Font("Segoe UI",12,FontStyle.Bold);
+            areaHeader.Controls.Add(areaTitle,0,0);
+            var physical = Caption("Матрица 2560 × 1080", "Panel 2560 × 1080", Theme.Muted,8.5f);
+            physical.TextAlign = ContentAlignment.MiddleRight;
+            areaHeader.Controls.Add(physical,1,0);
+            area.Controls.Add(areaHeader,0,0);
+            preview.Margin = new Padding(3,0,3,0);
+            Translate(delegate { preview.AccessibleName = L.Text("Схема рабочей области монитора", "Monitor working area diagram"); });
+            area.Controls.Add(preview,0,1);
             TableLayoutPanel labels = Columns(5);
             TableLayoutPanel fields = Columns(5);
-            string[] names = {"X, px","Y, px","Ширина, px","Высота, px","Частота, Гц"};
+            string[] russianFields = {"X, пкс","Y, пкс","Ширина, пкс","Высота, пкс","Частота, Гц"};
+            string[] englishFields = {"X, px","Y, px","Width, px","Height, px","Refresh, Hz"};
             int[] minima = {0,0,1,1,1}, maxima = {2559,1079,2560,1080,1000};
             for (int i=0;i<5;i++)
             {
-                labels.Controls.Add(Theme.Label(names[i],Theme.Muted,9),i,0);
+                int field = i;
+                labels.Controls.Add(Caption(russianFields[i],englishFields[i],Theme.Muted,9),i,0);
                 var n = new NumericUpDown { Minimum = minima[i], Maximum = maxima[i], Dock = DockStyle.Fill,
-                    AccessibleName = names[i], TextAlign = HorizontalAlignment.Left, ForeColor = Theme.Ink,
+                    TextAlign = HorizontalAlignment.Left, ForeColor = Theme.Ink,
                     BackColor = Theme.Surface, BorderStyle = BorderStyle.FixedSingle, Font = new Font("Segoe UI",11) };
+                Translate(delegate { n.AccessibleName = L.Text(russianFields[field], englishFields[field]); });
+                Style(delegate { n.BackColor = Theme.Field; n.ForeColor = Theme.Ink; });
                 numbers[i] = n;
                 fields.Controls.Add(n,i,0);
                 n.ValueChanged += delegate { UpdatePreview(); };
             }
-            layout.Controls.Add(labels,0,5);
-            layout.Controls.Add(fields,0,6);
+            area.Controls.Add(labels,0,2);
+            area.Controls.Add(fields,0,3);
+            layout.Controls.Add(area,0,2);
             preview.Edited += delegate(Rectangle rect) { SetValues(new[]{rect.X,rect.Y,rect.Width,rect.Height,(int)numbers[4].Value}); };
             var row = new TableLayoutPanel { Dock=DockStyle.Fill,ColumnCount=3,RowCount=1,Margin=Padding.Empty };
+            row.RowStyles.Add(new RowStyle(SizeType.Percent,100));
             row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,90));
             row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
             row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,118));
-            row.Controls.Add(Theme.Label("Профиль",Theme.Muted,9),0,0);
+            row.Controls.Add(Caption("Профиль", "Profile",Theme.Muted,9),0,0);
             profiles.DropDownStyle = ComboBoxStyle.DropDown;
-            profiles.BackColor = Theme.Surface; profiles.ForeColor = Theme.Ink;
-            profiles.Dock = DockStyle.Fill; profiles.AccessibleName = "Название профиля";
+            profiles.FlatStyle = FlatStyle.Flat;
+
+            profiles.Dock = DockStyle.Fill;
+            Translate(delegate { profiles.AccessibleName = L.Text("Название профиля", "Profile name"); });
             profiles.Margin = new Padding(3,6,6,3); profiles.MaxLength = 100;
             profiles.SelectedIndexChanged += delegate {
                 int[] v; if (profiles.SelectedItem != null && saved.TryGetValue(profiles.SelectedItem.ToString(),out v)) SetValues(v);
             };
             row.Controls.Add(profiles,1,0); row.Controls.Add(save,2,0);
-            layout.Controls.Add(row,0,7);
-            var actions = Columns(3);
+            layout.Controls.Add(row,0,3);
+            layout.Controls.Add(CreatePalette(),0,4);
+            var actions = new TableLayoutPanel { Dock=DockStyle.Fill,ColumnCount=3,RowCount=1,Margin=Padding.Empty };
+            actions.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+            foreach (float width in new float[] {40,32,28}) actions.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,width));
             actions.Controls.Add(test,0,0); actions.Controls.Add(restore,1,0); actions.Controls.Add(diag,2,0);
-            layout.Controls.Add(actions,0,8);
-            layout.Controls.Add(note,0,9);
-            startup.Text = "Запускать в трее при входе в Windows";
-            startup.ForeColor = Theme.Ink; startup.Dock = DockStyle.Fill; startup.AutoSize = true;
+            layout.Controls.Add(actions,0,5);
+            startup.Dock = DockStyle.Fill; startup.AutoSize = true;
             startup.CheckedChanged += delegate { SetStartup(); };
-            layout.Controls.Add(startup,0,10);
-            layout.Controls.Add(hotkey,0,11);
-            tips.SetToolTip(restore,"Вернуть сохранённые исходные параметры монитора");
-            tips.SetToolTip(save,"Сохранить текущие значения под именем из поля «Профиль»");
-            tips.SetToolTip(test,"После проверки подтвердите изображение за 15 секунд");
+            layout.Controls.Add(startup,0,6);
+            var footer = Columns(2);
+            footer.ColumnStyles[0].Width = 64;
+            footer.ColumnStyles[1].Width = 36;
+            hotkey.TextAlign = ContentAlignment.MiddleRight;
+            footer.Controls.Add(note,0,0);
+            footer.Controls.Add(hotkey,1,0);
+            layout.Controls.Add(footer,0,7);
+            Translate(delegate {
+                restore.Text = L.Text("Восстановить", "Restore");
+                diag.Text = L.Text("Диагностика", "Diagnostics");
+                save.Text = L.Text("Сохранить", "Save");
+                startup.Text = L.Text("Запускать в трее при входе в Windows", "Start in the tray at Windows sign-in");
+                tips.SetToolTip(restore,L.Text("Вернуть исходные параметры монитора", "Restore the original display settings"));
+                tips.SetToolTip(save,L.Text("Сохранить значения под именем из поля «Профиль»", "Save these values under the name in the Profile field"));
+                tips.SetToolTip(test,L.Text("После проверки подтвердите изображение за 15 секунд", "Confirm the picture within 15 seconds after testing"));
+            });
             save.Click += delegate { SaveProfile(); };
             diag.Click += async delegate { await Report(); };
             restore.Click += delegate { Emergency(); };
             test.Click += async delegate
             {
-                if (canConfirm) { await Command(Engine.Confirm,"Пробный режим подтверждён."); return; }
-                if (!ValidBounds()) { Notice("Рабочая область выходит за границы матрицы."); return; }
+                if (canConfirm) { await Command(Engine.Confirm,delegate { return L.Text("Пробный режим подтверждён.","Trial mode confirmed."); }); return; }
+                if (!ValidBounds()) { Notice(delegate { return L.Text("Рабочая область выходит за границы матрицы.","The working area is outside the panel bounds."); }); return; }
                 int[] v = Values();
-                await Command(delegate { Engine.StartTrial(v[0],v[1],v[2],v[3],v[4]); },"Проверка отправлена драйверу.");
+                await Command(delegate { Engine.StartTrial(v[0],v[1],v[2],v[3],v[4]); },delegate { return L.Text("Проверка отправлена драйверу.","Trial request sent to the driver."); });
             };
-            Notice("Пробный режим требует подтверждения в течение 15 секунд.");
+            UpdateHotkey();
+            Notice(delegate { return L.Text("Пробный режим требует подтверждения в течение 15 секунд.","Confirm the trial within 15 seconds to keep the new mode."); });
+        }
+
+        private Control CreatePalette()
+        {
+            var card = new MaterialCard { Dock=DockStyle.Fill,ColumnCount=2,RowCount=1,
+                Padding=new Padding(13,1,9,1),Margin=new Padding(3,2,3,4) };
+            Style(delegate { card.BackColor = Theme.Surface; });
+            card.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+            card.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+            card.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,237));
+
+            var captions = new TableLayoutPanel { Dock=DockStyle.Fill,ColumnCount=1,RowCount=2,Margin=Padding.Empty };
+            captions.RowStyles.Add(new RowStyle(SizeType.Percent,54));
+            captions.RowStyles.Add(new RowStyle(SizeType.Percent,46));
+            var title = Caption("Акцентный цвет","Accent color",Theme.Ink,10);
+            title.Font = new Font("Segoe UI",10,FontStyle.Bold);
+            title.TextAlign = ContentAlignment.BottomLeft;
+            var hint = Caption("Меняет оттенок окна, кнопок и рамки","Tints the window, buttons and frame",Theme.Muted,8.5f);
+            hint.TextAlign = ContentAlignment.TopLeft;
+            captions.Controls.Add(title,0,0);
+            captions.Controls.Add(hint,0,1);
+            card.Controls.Add(captions,0,0);
+
+            var colors = Columns(Theme.Presets.Length+1);
+            colors.Margin = new Padding(0,9,0,9);
+            card.Controls.Add(colors,1,0);
+            string[] ru = {"Мята","Лаванда","Голубой","Персик","Розовый"};
+            string[] en = {"Mint","Lavender","Blue","Peach","Pink"};
+            for (int i=0;i<Theme.Presets.Length;i++)
+            {
+                int index = i;
+                Color accent = Theme.Presets[index];
+                var swatch = Theme.Button("",ButtonStyle.Swatch);
+                swatch.Margin = new Padding(0);
+                swatch.Swatch = accent;
+                swatch.Click += delegate { SelectAccent(accent); };
+                Translate(delegate { swatch.AccessibleName = L.Text(ru[index],en[index]); tips.SetToolTip(swatch,swatch.AccessibleName); });
+                Style(delegate { swatch.Selected = Theme.Seed.ToArgb() == accent.ToArgb(); });
+                colors.Controls.Add(swatch,index,0);
+            }
+            var custom = Theme.Button("+",ButtonStyle.CustomColor);
+            custom.Margin = new Padding(0);
+            custom.Click += delegate {
+                using (var dialog = new ColorDialog { Color=Theme.Seed, FullOpen=true })
+                    if (dialog.ShowDialog(this) == DialogResult.OK) SelectAccent(dialog.Color);
+            };
+            Translate(delegate {
+                custom.AccessibleName = L.Text("Выбрать свой цвет","Choose a custom color");
+                tips.SetToolTip(custom,custom.AccessibleName);
+            });
+            Style(delegate {
+                custom.Selected = Array.FindIndex(Theme.Presets,delegate(Color color) {
+                    return color.ToArgb() == Theme.Seed.ToArgb();
+                }) < 0;
+            });
+            colors.Controls.Add(custom,Theme.Presets.Length,0);
+            return card;
         }
 
         private static TableLayoutPanel Columns(int count)
         {
             var p = new TableLayoutPanel { Dock=DockStyle.Fill,ColumnCount=count,RowCount=1,Margin=Padding.Empty };
+            p.RowStyles.Add(new RowStyle(SizeType.Percent,100));
             for (int i=0;i<count;i++) p.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100f/count));
             return p;
         }
@@ -353,7 +546,7 @@ namespace RightPanel
                 g.Clear(Color.Transparent);
                 using (var bg = new SolidBrush(Theme.Canvas)) g.FillRectangle(bg,1,5,30,22);
                 using (var edge = new Pen(Theme.Muted,2)) g.DrawRectangle(edge,2,6,28,20);
-                using (var zone = new SolidBrush(Theme.Mint)) g.FillRectangle(zone,12,9,15,14);
+                using (var zone = new SolidBrush(Theme.Accent)) g.FillRectangle(zone,12,9,15,14);
                 IntPtr handle = bitmap.GetHicon();
                 try { return (Icon)Icon.FromHandle(handle).Clone(); }
                 finally { DestroyIcon(handle); }
@@ -381,12 +574,20 @@ namespace RightPanel
             preview.Invalidate();
             RefreshButtons();
         }
-        private void Notice(string s) { notice = s; note.Text = s; tips.SetToolTip(note,s); }
+        private void Notice(Func<string> getText)
+        {
+            noticeText = getText;
+            notice = getText();
+            note.Text = notice;
+            tips.SetToolTip(note,notice);
+        }
+
+        private void Notice(string message) { Notice(delegate { return message; }); }
         private void Reveal() { Show(); WindowState=FormWindowState.Normal; Activate(); }
 
         private void RefreshButtons()
         {
-            test.Text = canConfirm ? "Подтвердить" : "Проверить режим";
+            test.Text = canConfirm ? L.Text("Подтвердить", "Confirm") : L.Text("Проверить режим", "Test mode");
             test.Enabled = !busy && (canConfirm || (!pending && ValidBounds()));
             restore.Enabled = !busy;
             diag.Enabled = !busy;
@@ -404,11 +605,21 @@ namespace RightPanel
                     refreshAgain = false;
                     string s = await Task.Run(new Func<string>(Engine.Status));
                     if (IsDisposed) return;
-                    actual.Text = s;
+                    string[] lines = s.Split(new[] { '\n' },2);
+                    actual.Text = lines[0];
+                    signal.Text = lines.Length > 1 ? lines[1] : "";
                     tips.SetToolTip(actual,s);
+                    tips.SetToolTip(signal,s);
                 } while (refreshAgain);
             }
-            catch(Exception ex) { if (!IsDisposed) actual.Text = ex.Message; }
+            catch(Exception ex) {
+                if (!IsDisposed) {
+                    actual.Text = ex.Message;
+                    signal.Text = "";
+                    tips.SetToolTip(actual,ex.Message);
+                    tips.SetToolTip(signal,null);
+                }
+            }
             finally { refreshing = false; }
         }
 
@@ -417,16 +628,17 @@ namespace RightPanel
             try {
                 string state = Engine.TrialStatus() ?? "";
                 bool oldPending = pending;
-                canConfirm = Engine.CanConfirm();
+                canConfirm = Engine.IsConfirmable(state);
                 pending = state.Length > 0;
-                string message = pending ? state : notice;
+                string message = pending ? Engine.LocalizeTrialStatus(state) : notice;
+                note.ForeColor = pending ? Theme.Accent : Theme.Muted;
                 if (note.Text != message) { note.Text = message; tips.SetToolTip(note,message); }
                 if (pending != oldPending) RefreshActual();
                 RefreshButtons();
             } catch (Exception ex) { canConfirm=false; pending=false; Notice(ex.Message); RefreshButtons(); }
         }
 
-        private async Task Command(Action operation,string success)
+        private async Task Command(Action operation,Func<string> success)
         {
             if (busy) return;
             busy = true;
@@ -443,7 +655,7 @@ namespace RightPanel
             restoring = true;
             try
             {
-                if (!busy) { await Command(Engine.Restore,"Запрошено восстановление исходного режима."); }
+                if (!busy) { await Command(Engine.Restore,delegate { return L.Text("Запрошено восстановление исходного режима.","Original mode restoration requested."); }); }
                 else { await Task.Run(new Action(Engine.Restore)); if (!IsDisposed) RefreshActual(); }
             } catch(Exception ex) { if (!IsDisposed) ShowError(ex.Message); }
             finally { restoring=false; }
@@ -462,15 +674,15 @@ namespace RightPanel
             try {
                 string s = await Task.Run(new Func<string>(Engine.Diagnose));
                 if (IsDisposed) return;
-                using (var f = new Form { Text="Диагностика RightPanel",StartPosition=FormStartPosition.CenterParent,
+                using (var f = new Form { Text=L.Text("Диагностика RightPanel", "RightPanel diagnostics"),StartPosition=FormStartPosition.CenterParent,
                     BackColor=Theme.Canvas,ForeColor=Theme.Ink,Size=new Size(680,460),MinimizeBox=false,Padding=new Padding(12) })
                 using (var box = new TextBox { Dock=DockStyle.Fill,ReadOnly=true,Multiline=true,WordWrap=false,
                     ScrollBars=ScrollBars.Both,BackColor=Theme.Surface,ForeColor=Theme.Ink,Font=new Font("Consolas",9.5f),
                     BorderStyle=BorderStyle.FixedSingle,Text=s.Replace("\r\n","\n").Replace("\n",Environment.NewLine) })
                 {
-                    var copy=Theme.Button("Скопировать",false);
+                    var copy=Theme.Button(L.Text("Скопировать", "Copy"),ButtonStyle.Outlined);
                     copy.Dock=DockStyle.Bottom; copy.Height=36;
-                    copy.Click += delegate { try { Clipboard.SetText(box.Text); copy.Text="Скопировано"; } catch(Exception ex) { ShowError(ex.Message); } };
+                    copy.Click += delegate { try { Clipboard.SetText(box.Text); copy.Text=L.Text("Скопировано", "Copied"); } catch(Exception ex) { ShowError(ex.Message); } };
                     f.Controls.Add(box); f.Controls.Add(copy); f.ShowDialog(this);
                 }
             } catch(Exception ex) { if (!IsDisposed) ShowError(ex.Message); }
@@ -483,10 +695,18 @@ namespace RightPanel
             int dark = 1;
             DwmSetWindowAttribute(Handle,20,ref dark,sizeof(int));
             registered = RegisterHotKey(Handle,EmergencyId,0x4003,(uint)Keys.F11);
-            if (!registered) {
-                hotkey.Text="Ctrl + Alt + F11 занята. Восстановление доступно в меню трея.";
-                hotkey.ForeColor=Color.SandyBrown;
-            }
+            hotkeyAttempted = true;
+            UpdateHotkey();
+        }
+
+        private void UpdateHotkey()
+        {
+            bool unavailable = hotkeyAttempted && !registered;
+            hotkey.Text = unavailable
+                ? L.Text("Горячая клавиша занята. Восстановление доступно в трее.", "Hotkey unavailable. Restore from the tray menu.")
+                : "Ctrl + Alt + F11";
+            hotkey.ForeColor = unavailable ? Color.SandyBrown : Theme.Muted;
+            tips.SetToolTip(hotkey,unavailable ? hotkey.Text : L.Text("Аварийное восстановление","Emergency restore"));
         }
         protected override void WndProc(ref Message m)
         {
@@ -539,14 +759,14 @@ namespace RightPanel
                     var selected=doc.DocumentElement.GetAttribute("selected");
                     if(saved.ContainsKey(selected)) name=selected;
                 }
-            } catch(Exception ex) { Notice("Ошибка чтения профилей. "+ex.Message); }
+            } catch(Exception ex) { Notice(delegate { return L.Text("Ошибка чтения профилей. ", "Could not read profiles. ") + ex.Message; }); }
             foreach(var key in saved.Keys) profiles.Items.Add(key);
             profiles.SelectedItem=name;
         }
         private void SaveProfile()
         {
             string name=profiles.Text.Trim();
-            if(name.Length==0 || !ValidBounds()) { Notice("Введите имя профиля и допустимые координаты."); return; }
+            if(name.Length==0 || !ValidBounds()) { Notice(delegate { return L.Text("Введите имя профиля и допустимые координаты.","Enter a profile name and valid coordinates."); }); return; }
             string tmp=null;
             try {
                 var next=new Dictionary<string,int[]>(saved,StringComparer.OrdinalIgnoreCase);
@@ -564,7 +784,7 @@ namespace RightPanel
                 if(File.Exists(profileFile)) File.Replace(tmp,profileFile,null); else File.Move(tmp,profileFile);
                 if(!saved.ContainsKey(name)) profiles.Items.Add(name);
                 saved[name]=next[name];
-                Notice("Профиль «"+name+"» сохранён.");
+                Notice(delegate { return L.Text("Профиль «"+name+"» сохранён.", "Profile “"+name+"” saved."); });
             } catch(Exception ex) { ShowError(ex.Message); }
             finally { if(tmp!=null && File.Exists(tmp)) try { File.Delete(tmp); } catch(IOException) {} }
         }
