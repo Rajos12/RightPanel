@@ -15,9 +15,9 @@ namespace RightPanel
         private readonly Label title = Theme.Label("",Theme.Ink,20);
         private readonly Label detail = Theme.Label("",Theme.Muted,10);
         private readonly Label summary = Theme.Label("",Theme.Ink,10);
-        private readonly Button reset = Theme.Button("",ButtonStyle.Text);
-        private readonly Button back = Theme.Button("",ButtonStyle.Outlined);
-        private readonly Button next = Theme.Button("",ButtonStyle.Filled);
+        private readonly MaterialButton reset = Theme.Button("",ButtonStyle.Text);
+        private readonly MaterialButton back = Theme.Button("",ButtonStyle.Outlined);
+        private readonly MaterialButton next = Theme.Button("",ButtonStyle.Filled);
         private readonly Timer timer = new Timer { Interval = 200 };
         private Page page;
         private bool busy, confirmSent, cancelling, trialVisible;

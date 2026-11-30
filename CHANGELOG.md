@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.6-alpha
+
+I’m sorry I released 0.2.5 before I’d tested it thoroughly on Windows. Some buttons drew over each other, and a follow-up test build could fail to start when reading saved profiles. I should have caught both before sharing those builds.
+
+- Reworked how Material You buttons are drawn to prevent neighboring labels and backgrounds from appearing over them.
+- Fixed loading saved profiles on .NET Framework 4.8 and pinned the build to its reference assemblies.
+- Added a copyable diagnostics log covering startup, display detection, trial confirmation and restoration.
+- Updated the main window and the README screenshots.
+
 ## 0.2.5-alpha
 
 ### Added

@@ -54,20 +54,20 @@ namespace RightPanel {
   static readonly string Dir=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"RightPanel");
   static string F(string n){return Path.Combine(Dir,n);}
   internal static Display ActiveDisplay(){var d=Ccd.Read();if(d.Length!=1)throw new Exception(L.Text("Нужен один активный монитор.", "Exactly one active display is required."));return d[0];}
-  public static string Status()
-  {
-   var d=ActiveDisplay();
-   return string.Format(L.Text("{0} · Рабочий стол {1} × {2}\nСигнал {3} × {4} · {5:0.##} Гц",
-       "{0} · Desktop {1} × {2}\nSignal {3} × {4} · {5:0.##} Hz"),
-       d.Name,d.Width,d.Height,d.SignalWidth,d.SignalHeight,d.Hz);
-  }
   public static string Diagnose()
   {
-   var d=ActiveDisplay();
-   string log=File.Exists(F("error")) ? File.ReadAllText(F("error"))+"\n" : "";
-   return log+d+string.Format(L.Text("\nДоступные частоты: {0} Гц\nЭксклюзивный полноэкранный режим может сместить изображение.",
-       "\nAvailable refresh rates: {0} Hz\nExclusive fullscreen can move the image."),
-       string.Join(", ",Ccd.Rates(d.Device,d.SignalWidth,d.SignalHeight)));
+   string report;
+   try {
+    var d=ActiveDisplay();
+    report=d+string.Format(L.Text("\nДоступные частоты: {0} Гц\nЭксклюзивный полноэкранный режим может сместить изображение.",
+        "\nAvailable refresh rates: {0} Hz\nExclusive fullscreen can move the image."),
+        string.Join(", ",Ccd.Rates(d.Device,d.SignalWidth,d.SignalHeight)));
+   } catch(Exception ex) {
+    report=L.Text("Ошибка чтения дисплея: ","Could not read display: ")+ex.Message;
+   }
+   string journal=DiagnosticLog.Read();
+   if(journal.Length==0) journal=L.Text("Записей пока нет. Запустите проверку режима.","No events yet. Run a display mode test.");
+   return report+"\n\n"+L.Text("ЖУРНАЛ РАБОТЫ (UTC)","EVENT LOG (UTC)")+"\n"+journal;
   }
   // Keep the worker's on-disk status compatible with earlier builds and independent of UI language.
   private const string Preparing = "Подготовка пробного режима";
@@ -93,8 +93,16 @@ namespace RightPanel {
   }
   static void Spawn(string args){Process.Start(new ProcessStartInfo(Application.ExecutablePath,args){UseShellExecute=false,CreateNoWindow=true});}
   public static void StartTrial(int x,int y,int w,int h,int hz,int panelWidth,int panelHeight){
+   DiagnosticLog.Write(string.Format("Trial requested: region=({0},{1}) {2}x{3}, signal={4}x{5} @ {6} Hz",
+       x,y,w,h,panelWidth,panelHeight,hz));
+   try { PrepareTrial(x,y,w,h,hz,panelWidth,panelHeight); }
+   catch(Exception ex) { DiagnosticLog.Failure("Trial preparation failed",ex); throw; }
+  }
+  private static void PrepareTrial(int x,int y,int w,int h,int hz,int panelWidth,int panelHeight)
+  {
    Directory.CreateDirectory(Dir);if(File.Exists(F("active"))||File.Exists(F("snapshot")))throw new Exception(L.Text("Уже есть пробная или сохранённая конфигурация. Сначала восстановите исходный режим.", "A trial or saved configuration already exists. Restore the original mode first."));
    var d=ActiveDisplay();
+   DiagnosticLog.Write("Before trial: "+d);
    if(d.SignalWidth!=panelWidth || d.SignalHeight!=panelHeight || x<0 || y<0 || w<=0 || h<=0 ||
       (long)x+w>panelWidth || (long)y+h>panelHeight)
     throw new InvalidOperationException(L.Text("Область не подходит для текущего сигнала дисплея.",
@@ -105,30 +113,81 @@ namespace RightPanel {
    File.Delete(F("cancel"));
    File.Delete(F("error"));
    File.WriteAllBytes(F("snapshot"),Ccd.Capture());File.WriteAllText(F("active"),Preparing);
+   DiagnosticLog.Write("Original configuration captured. Starting trial worker.");
    try { Spawn("--worker "+x+" "+y+" "+w+" "+h+" "+hz+" "+panelWidth+" "+panelHeight); }
    catch { File.Delete(F("active")); File.Delete(F("snapshot")); throw; }
   }
-  public static void Confirm(){if(!CanConfirm())throw new Exception(L.Text("Проверка ещё не готова.", "The trial is not ready to confirm."));File.WriteAllText(F("confirm"),"yes");}
-  public static void Restore(){Directory.CreateDirectory(Dir);if(File.Exists(F("active"))){File.WriteAllText(F("cancel"),"yes");return;} if(!File.Exists(F("snapshot")))throw new Exception(L.Text("Исходная конфигурация не сохранена.", "There is no saved original configuration."));Spawn("--restore");}
-  static void RestoreNow(){var d=ActiveDisplay();uint id=Nv.Id(d.Device);Ccd.Restore(File.ReadAllBytes(F("snapshot")),true);Nv.Cleanup(id,F("nv-mode"));Ccd.Restore(File.ReadAllBytes(F("snapshot")),true);File.Delete(F("snapshot"));File.Delete(F("confirm"));File.Delete(F("cancel"));File.Delete(F("active"));}
+  public static void Confirm()
+  {
+   try {
+    if(!CanConfirm())throw new Exception(L.Text("Проверка ещё не готова.", "The trial is not ready to confirm."));
+    DiagnosticLog.Write("Confirmation requested.");
+    File.WriteAllText(F("confirm"),"yes");
+   } catch(Exception ex) { DiagnosticLog.Failure("Confirmation failed",ex); throw; }
+  }
+  public static void Restore()
+  {
+   try {
+    Directory.CreateDirectory(Dir);
+    if(File.Exists(F("active"))) {
+     DiagnosticLog.Write("Trial cancellation requested.");
+     File.WriteAllText(F("cancel"),"yes");
+     return;
+    }
+    if(!File.Exists(F("snapshot")))throw new Exception(L.Text("Исходная конфигурация не сохранена.", "There is no saved original configuration."));
+    DiagnosticLog.Write("Manual restoration requested.");
+    Spawn("--restore");
+   } catch(Exception ex) { DiagnosticLog.Failure("Restoration request failed",ex); throw; }
+  }
+  static void RestoreNow()
+  {
+   DiagnosticLog.Write("Restoring original configuration.");
+   var d=ActiveDisplay();
+   uint id=Nv.Id(d.Device);
+   Ccd.Restore(File.ReadAllBytes(F("snapshot")),true);
+   Nv.Cleanup(id,F("nv-mode"));
+   Ccd.Restore(File.ReadAllBytes(F("snapshot")),true);
+   DiagnosticLog.Write("Original configuration restored.");
+   File.Delete(F("snapshot"));
+   File.Delete(F("confirm"));
+   File.Delete(F("cancel"));
+   File.Delete(F("active"));
+  }
   public static void Worker(string[] args) {
    try {
     int x=int.Parse(args[1]),y=int.Parse(args[2]),w=int.Parse(args[3]),h=int.Parse(args[4]),hz=int.Parse(args[5]);var d=ActiveDisplay();
     int panelWidth=args.Length>7 ? int.Parse(args[6]) : 2560;
     int panelHeight=args.Length>7 ? int.Parse(args[7]) : 1080;
-    Ccd.SelectTiming(d.Device,panelWidth,panelHeight,hz);uint id=Nv.Id(d.Device);
-    Nv.Create(id,w,h,F("nv-mode"));Ccd.ValidateRegion(d.Device,x,y,w,h,panelWidth,panelHeight,hz);Ccd.ApplyRegion(d.Device,x,y,w,h,panelWidth,panelHeight,hz);
+    DiagnosticLog.Write("Selecting physical timing.");
+    Ccd.SelectTiming(d.Device,panelWidth,panelHeight,hz);
+    uint id=Nv.Id(d.Device);
+    DiagnosticLog.Write("Creating NVIDIA custom mode.");
+    Nv.Create(id,w,h,F("nv-mode"));
+    DiagnosticLog.Write("Validating working area with Windows CCD.");
+    Ccd.ValidateRegion(d.Device,x,y,w,h,panelWidth,panelHeight,hz);
+    DiagnosticLog.Write("Applying working area with Windows CCD.");
+    Ccd.ApplyRegion(d.Device,x,y,w,h,panelWidth,panelHeight,hz);
+    DiagnosticLog.Write("Trial mode applied. Waiting up to 15 seconds for confirmation.");
     var end=DateTime.UtcNow.AddSeconds(15);
     while(DateTime.UtcNow<end && !File.Exists(F("cancel"))){
-     if(File.Exists(F("confirm"))){Ccd.PersistCurrent();File.Delete(F("confirm"));File.Delete(F("active"));return;}
+     if(File.Exists(F("confirm"))) {
+      Ccd.PersistCurrent();
+      DiagnosticLog.Write("Trial confirmed and mode saved.");
+      File.Delete(F("confirm"));
+      File.Delete(F("active"));
+      return;
+     }
      File.WriteAllText(F("active"),ConfirmPrefix+Math.Max(0,(int)Math.Ceiling((end-DateTime.UtcNow).TotalSeconds))+ConfirmSuffix);Thread.Sleep(200);
     }
+    DiagnosticLog.Write(File.Exists(F("cancel")) ? "Trial cancelled." : "Trial timed out.");
     RestoreNow();
    } catch(Exception ex){
+    DiagnosticLog.Failure("Trial worker failed",ex);
     try { File.WriteAllText(F("error"),ex.ToString()); }
     finally {
      try { RestoreNow(); }
      catch(Exception rollback) {
+      DiagnosticLog.Failure("Rollback failed",rollback);
       File.WriteAllText(F("error"),L.Text("Восстановление не завершилось. Повторите восстановление из главного окна.",
           "Restore failed. Retry restoration from the main window.")+"\r\n"+ex+"\r\n"+rollback);
       File.Delete(F("confirm"));
@@ -138,14 +197,34 @@ namespace RightPanel {
     }
    }
   }
-  public static void RestoreWorker(){try{RestoreNow();}catch(Exception ex){File.WriteAllText(F("error"),ex.ToString());}}
+  public static void RestoreWorker(){try{RestoreNow();}catch(Exception ex){DiagnosticLog.Failure("Restore worker failed",ex);File.WriteAllText(F("error"),ex.ToString());}}
  }
- static class Program {
-  [STAThread] static void Main(string[] args){
-   if(args.Length>0 && args[0]=="--worker"){Engine.Worker(args);return;}
-   if(args.Length>0 && args[0]=="--restore"){Engine.RestoreWorker();return;}
-   Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);Application.Run(new MainWindow(args.Length>0 && args[0]=="--tray"));
+ internal static class Program
+ {
+  [STAThread]
+  private static void Main(string[] args)
+  {
+   if (args.Length > 0 && args[0] == "--worker") { Engine.Worker(args); return; }
+   if (args.Length > 0 && args[0] == "--restore") { Engine.RestoreWorker(); return; }
+
+   bool tray = args.Length > 0 && args[0] == "--tray";
+   DiagnosticLog.Write(tray ? "Starting RightPanel in tray mode." : "Starting RightPanel.");
+   try
+   {
+    Application.EnableVisualStyles();
+    Application.SetCompatibleTextRenderingDefault(false);
+    using (var window = new MainWindow(tray))
+     Application.Run(window);
+   }
+   catch (Exception ex)
+   {
+    DiagnosticLog.Write("RightPanel stopped: " + ex);
+    MessageBox.Show(
+        L.Text("Не удалось открыть RightPanel.\nЖурнал: %LOCALAPPDATA%\\RightPanel\\diagnostic.log",
+            "RightPanel could not open.\nLog: %LOCALAPPDATA%\\RightPanel\\diagnostic.log")
+        + Environment.NewLine + Environment.NewLine + ex.GetBaseException().Message,
+        "RightPanel",MessageBoxButtons.OK,MessageBoxIcon.Error);
+   }
   }
  }
 }
-
