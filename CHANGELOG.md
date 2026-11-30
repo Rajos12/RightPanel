@@ -1,0 +1,20 @@
+# Changelog
+
+## 0.2.5-alpha
+
+### Added
+
+- A bilingual setup wizard for selecting the visible part of a damaged display, reviewing the settings and testing the result.
+- Arrow-key positioning for moving the wizard into view, plus a tray command and Ctrl+Shift+S in the main window.
+- A confirmation screen with a 15-second countdown, manual cancellation and a result after the trial ends.
+
+### Changed
+
+- The preview, coordinate limits and display trial use the current physical signal dimensions instead of always assuming 2560 × 1080.
+- The wizard uses the display's current refresh rate. The main panel retains manual refresh-rate control.
+- Saved profiles that do not fit the current display are hidden from the picker and retained on disk.
+
+### Compatibility
+
+- Hardware mode changes still require a single supported NVIDIA display. Behavior depends on the display driver.
+- The existing recovery worker handles trial rollback. A game in exclusive fullscreen may still change the image placement.

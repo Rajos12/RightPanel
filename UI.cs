@@ -15,7 +15,7 @@ namespace RightPanel
     // All mode requests use the integer values; interpolation is visual only.
     internal sealed class MonitorPreview : Control
     {
-        internal const int PanelWidth = 2560, PanelHeight = 1080;
+        internal int PanelWidth = 2560, PanelHeight = 1080;
         internal Rectangle RegionPixels = new Rectangle(679, 0, 1881, 1080);
         internal event Action<Rectangle> Edited;
         private RectangleF panel;
@@ -86,10 +86,11 @@ namespace RightPanel
             {
                 string hint = L.Text("Перетащите рамку", "Drag the frame");
                 SizeF hintSize = g.MeasureString(hint,hintFont);
-                if (hintSize.Width + 8 < visible.Width && visible.Height > 62*dpi)
+                if (Enabled && hintSize.Width + 8 < visible.Width && visible.Height > 62*dpi)
                     g.DrawString(hint,hintFont,hintBrush,visible.Left+(visible.Width-hintSize.Width)/2,
                         visible.Top+visible.Height/2+12*dpi);
             }
+            if (!Enabled) return;
             float midX = visible.Left + visible.Width/2, midY = visible.Top + visible.Height/2;
             float dot = (2.5f + highlight) * dpi;
             using (var b = new SolidBrush(Theme.Accent))
@@ -190,6 +191,8 @@ namespace RightPanel
         private readonly Icon panelIcon = CreatePanelIcon();
         private readonly ContextMenuStrip menu = new ContextMenuStrip();
         private readonly ToolTip tips = new ToolTip();
+        private readonly Button wizard = Theme.Button("",ButtonStyle.Outlined);
+        private readonly Display detectedDisplay;
         private readonly Button test = Theme.Button("",ButtonStyle.Filled);
         private readonly Button restore = Theme.Button("",ButtonStyle.Outlined);
         private readonly Button diag = Theme.Button("",ButtonStyle.Text);
@@ -204,7 +207,7 @@ namespace RightPanel
         private string notice = "";
         private Func<string> noticeText;
         private readonly List<Action> localized = new List<Action>();
-        private bool hotkeyAttempted;
+        private bool hotkeyAttempted, wizardOpen;
 
         private void Style(Action update)
         {
@@ -281,6 +284,13 @@ namespace RightPanel
             var screen = Screen.PrimaryScreen.WorkingArea;
             Location = new Point(Math.Max(screen.Left,screen.Left + (screen.Width-Width)*2/3),
                 Math.Max(screen.Top,screen.Top + (screen.Height-Height)/2));
+            try { detectedDisplay = Engine.ActiveDisplay(); }
+            catch { }
+            if (detectedDisplay != null && detectedDisplay.SignalWidth > 0 && detectedDisplay.SignalHeight > 0)
+            {
+                preview.PanelWidth = detectedDisplay.SignalWidth;
+                preview.PanelHeight = detectedDisplay.SignalHeight;
+            }
             LayoutControls();
             LoadProfiles();
             startupSync = true;
@@ -290,11 +300,13 @@ namespace RightPanel
             icon.Text = "RightPanel";
             icon.Icon = panelIcon;
             var openItem = menu.Items.Add("",null,delegate { Reveal(); });
+            var setupItem = menu.Items.Add("",null,delegate { Reveal(); OpenWizard(); });
             var restoreItem = menu.Items.Add("",null,delegate { Emergency(); });
             menu.Items.Add(new ToolStripSeparator());
             var quitItem = menu.Items.Add("",null,delegate { quitting = true; Close(); });
             Translate(delegate {
                 openItem.Text = L.Text("Открыть RightPanel", "Open RightPanel");
+                setupItem.Text = L.Text("Мастер настройки", "Setup wizard");
                 restoreItem.Text = L.Text("Восстановить исходный режим", "Restore original mode");
                 quitItem.Text = L.Text("Выход", "Exit");
             });
@@ -334,10 +346,11 @@ namespace RightPanel
                 layout.RowStyles.Add(height < 0 ? new RowStyle(SizeType.Percent,100) : new RowStyle(SizeType.Absolute,height));
             Controls.Add(layout);
 
-            var header = new TableLayoutPanel { Dock=DockStyle.Fill, ColumnCount=3, RowCount=1, Margin=Padding.Empty };
+            var header = new TableLayoutPanel { Dock=DockStyle.Fill, ColumnCount=4, RowCount=1, Margin=Padding.Empty };
             header.RowStyles.Add(new RowStyle(SizeType.Percent,100));
             header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,43));
             header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+            header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,143));
             header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,91));
             var mark = new PictureBox { SizeMode=PictureBoxSizeMode.CenterImage, Dock=DockStyle.Fill };
             var markImage = panelIcon.ToBitmap();
@@ -363,7 +376,14 @@ namespace RightPanel
                 });
                 languages.Controls.Add(button,i,0);
             }
-            header.Controls.Add(languages,2,0);
+            wizard.Margin = new Padding(3,9,10,9);
+            Translate(delegate {
+                wizard.Text = L.Text("Мастер настройки", "Setup wizard");
+                tips.SetToolTip(wizard,L.Text("Открыть мастер настройки (Ctrl + Shift + S)", "Open setup wizard (Ctrl + Shift + S)"));
+            });
+            wizard.Click += delegate { OpenWizard(); };
+            header.Controls.Add(wizard,2,0);
+            header.Controls.Add(languages,3,0);
             layout.Controls.Add(header,0,0);
 
             var statusCard = new MaterialCard { Dock=DockStyle.Fill, ColumnCount=1,RowCount=3,
@@ -388,7 +408,8 @@ namespace RightPanel
             var areaTitle = Caption("Рабочая область", "Working area", Theme.Ink,12);
             areaTitle.Font = new Font("Segoe UI",12,FontStyle.Bold);
             areaHeader.Controls.Add(areaTitle,0,0);
-            var physical = Caption("Матрица 2560 × 1080", "Panel 2560 × 1080", Theme.Muted,8.5f);
+            string panelSize = preview.PanelWidth + " × " + preview.PanelHeight;
+            var physical = Caption("Матрица " + panelSize, "Panel " + panelSize, Theme.Muted,8.5f);
             physical.TextAlign = ContentAlignment.MiddleRight;
             areaHeader.Controls.Add(physical,1,0);
             area.Controls.Add(areaHeader,0,0);
@@ -399,7 +420,7 @@ namespace RightPanel
             TableLayoutPanel fields = Columns(5);
             string[] russianFields = {"X, пкс","Y, пкс","Ширина, пкс","Высота, пкс","Частота, Гц"};
             string[] englishFields = {"X, px","Y, px","Width, px","Height, px","Refresh, Hz"};
-            int[] minima = {0,0,1,1,1}, maxima = {2559,1079,2560,1080,1000};
+            int[] minima = {0,0,1,1,1}, maxima = {preview.PanelWidth-1,preview.PanelHeight-1,preview.PanelWidth,preview.PanelHeight,1000};
             for (int i=0;i<5;i++)
             {
                 int field = i;
@@ -467,7 +488,7 @@ namespace RightPanel
                 if (canConfirm) { await Command(Engine.Confirm,delegate { return L.Text("Пробный режим подтверждён.","Trial mode confirmed."); }); return; }
                 if (!ValidBounds()) { Notice(delegate { return L.Text("Рабочая область выходит за границы матрицы.","The working area is outside the panel bounds."); }); return; }
                 int[] v = Values();
-                await Command(delegate { Engine.StartTrial(v[0],v[1],v[2],v[3],v[4]); },delegate { return L.Text("Проверка отправлена драйверу.","Trial request sent to the driver."); });
+                await Command(delegate { Engine.StartTrial(v[0],v[1],v[2],v[3],v[4],preview.PanelWidth,preview.PanelHeight); },delegate { return L.Text("Проверка отправлена драйверу.","Trial request sent to the driver."); });
             };
             UpdateHotkey();
             Notice(delegate { return L.Text("Пробный режим требует подтверждения в течение 15 секунд.","Confirm the trial within 15 seconds to keep the new mode."); });
@@ -564,7 +585,7 @@ namespace RightPanel
         private bool ValidBounds()
         {
             int[] v = Values();
-            return v[0]+v[2]<=MonitorPreview.PanelWidth && v[1]+v[3]<=MonitorPreview.PanelHeight;
+            return v[0]+v[2]<=preview.PanelWidth && v[1]+v[3]<=preview.PanelHeight;
         }
         private void UpdatePreview()
         {
@@ -589,6 +610,7 @@ namespace RightPanel
         {
             test.Text = canConfirm ? L.Text("Подтвердить", "Confirm") : L.Text("Проверить режим", "Test mode");
             test.Enabled = !busy && (canConfirm || (!pending && ValidBounds()));
+            wizard.Enabled = !busy && !pending;
             restore.Enabled = !busy;
             diag.Enabled = !busy;
             foreach (var n in numbers) n.Enabled = !pending && !busy;
@@ -733,12 +755,58 @@ namespace RightPanel
             }
         }
 
+        private bool FitsDisplay(int[] values)
+        {
+            return (long)values[0] + values[2] <= preview.PanelWidth &&
+                   (long)values[1] + values[3] <= preview.PanelHeight;
+        }
+
+        protected override bool ProcessCmdKey(ref Message message, Keys keyData)
+        {
+            if (keyData != (Keys.Control | Keys.Shift | Keys.S)) return base.ProcessCmdKey(ref message,keyData);
+            OpenWizard();
+            return true;
+        }
+
+        private void OpenWizard()
+        {
+            Poll();
+            if (busy || pending || wizardOpen) return;
+            wizardOpen = true;
+            try
+            {
+                Display display = Engine.ActiveDisplay();
+                if (display.SignalWidth != preview.PanelWidth || display.SignalHeight != preview.PanelHeight)
+                    throw new InvalidOperationException(L.Text("Режим дисплея изменился. Перезапустите RightPanel.",
+                        "The display mode has changed. Restart RightPanel."));
+                Rectangle initial = ValidBounds() ? preview.RegionPixels : new Rectangle(0,0,preview.PanelWidth,preview.PanelHeight);
+                using (var setup = new SetupWizard(display,initial))
+                {
+                    setup.ShowDialog(this);
+                    if (setup.Applied)
+                    {
+                        Rectangle region = setup.SelectedRegion;
+                        SetValues(new[] { region.X,region.Y,region.Width,region.Height,setup.RefreshRate });
+                    }
+                }
+                Poll();
+                RefreshActual();
+            }
+            catch (Exception ex) { ShowError(ex.Message); }
+            finally { wizardOpen = false; }
+        }
+
         private void LoadProfiles()
         {
-            string name="Titan Army · 1881";
-            int initialHz = 200; try { initialHz = (int)Math.Round(Ccd.Read()[0].Hz); } catch { }
-            saved[name]=new[]{679,0,1881,1080,initialHz};
-            saved["Titan Army · 1880"]=new[]{680,0,1880,1080,initialHz};
+            string name = L.Text("Весь экран","Full display");
+            int initialHz = detectedDisplay == null ? 60 : Math.Max(1,Math.Min(1000,(int)Math.Round(detectedDisplay.Hz)));
+            if (preview.PanelWidth == 2560 && preview.PanelHeight == 1080)
+            {
+                name = "Titan Army · 1881";
+                saved[name] = new[] {679,0,1881,1080,initialHz};
+                saved["Titan Army · 1880"] = new[] {680,0,1880,1080,initialHz};
+            }
+            else saved[name] = new[] {0,0,preview.PanelWidth,preview.PanelHeight,initialHz};
             try {
                 if (File.Exists(profileFile)) {
                     var doc=new XmlDocument { XmlResolver=null };
@@ -750,17 +818,18 @@ namespace RightPanel
                         if(fields.Length!=5) continue;
                         bool valid=true;
                         for(int i=0;i<5;i++) {
-                            if(!Int32.TryParse(fields[i],out v[i]) || v[i]<numbers[i].Minimum || v[i]>numbers[i].Maximum) valid=false;
+                            if(!Int32.TryParse(fields[i],out v[i]) || v[i]<numbers[i].Minimum || (i==4 && v[i]>1000)) valid=false;
                         }
                         string key=el.GetAttribute("name").Trim();
-                        if(valid && key.Length>0 && key.Length<=100 && v[0]+v[2]<=2560 && v[1]+v[3]<=1080)
+                        if(valid && key.Length>0 && key.Length<=100)
                             saved[key]=v;
                     }
                     var selected=doc.DocumentElement.GetAttribute("selected");
-                    if(saved.ContainsKey(selected)) name=selected;
+                    if(saved.ContainsKey(selected) && FitsDisplay(saved[selected])) name=selected;
                 }
             } catch(Exception ex) { Notice(delegate { return L.Text("Ошибка чтения профилей. ", "Could not read profiles. ") + ex.Message; }); }
-            foreach(var key in saved.Keys) profiles.Items.Add(key);
+            foreach(var key in saved.Keys)
+                if (FitsDisplay(saved[key])) profiles.Items.Add(key);
             profiles.SelectedItem=name;
         }
         private void SaveProfile()
@@ -782,7 +851,7 @@ namespace RightPanel
                     writer.WriteEndElement();
                 }
                 if(File.Exists(profileFile)) File.Replace(tmp,profileFile,null); else File.Move(tmp,profileFile);
-                if(!saved.ContainsKey(name)) profiles.Items.Add(name);
+                if(!profiles.Items.Contains(name)) profiles.Items.Add(name);
                 saved[name]=next[name];
                 Notice(delegate { return L.Text("Профиль «"+name+"» сохранён.", "Profile “"+name+"” saved."); });
             } catch(Exception ex) { ShowError(ex.Message); }

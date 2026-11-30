@@ -53,21 +53,21 @@ namespace RightPanel {
  internal static class Engine {
   static readonly string Dir=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"RightPanel");
   static string F(string n){return Path.Combine(Dir,n);}
-  static Display Display(){var d=Ccd.Read();if(d.Length!=1)throw new Exception(L.Text("Нужен один активный монитор.", "Exactly one active display is required."));return d[0];}
+  internal static Display ActiveDisplay(){var d=Ccd.Read();if(d.Length!=1)throw new Exception(L.Text("Нужен один активный монитор.", "Exactly one active display is required."));return d[0];}
   public static string Status()
   {
-   var d=Display();
+   var d=ActiveDisplay();
    return string.Format(L.Text("{0} · Рабочий стол {1} × {2}\nСигнал {3} × {4} · {5:0.##} Гц",
        "{0} · Desktop {1} × {2}\nSignal {3} × {4} · {5:0.##} Hz"),
        d.Name,d.Width,d.Height,d.SignalWidth,d.SignalHeight,d.Hz);
   }
   public static string Diagnose()
   {
-   var d=Display();
+   var d=ActiveDisplay();
    string log=File.Exists(F("error")) ? File.ReadAllText(F("error"))+"\n" : "";
    return log+d+string.Format(L.Text("\nДоступные частоты: {0} Гц\nЭксклюзивный полноэкранный режим может сместить изображение.",
        "\nAvailable refresh rates: {0} Hz\nExclusive fullscreen can move the image."),
-       string.Join(", ",Ccd.Rates(d.Device,2560,1080)));
+       string.Join(", ",Ccd.Rates(d.Device,d.SignalWidth,d.SignalHeight)));
   }
   // Keep the worker's on-disk status compatible with earlier builds and independent of UI language.
   private const string Preparing = "Подготовка пробного режима";
@@ -75,6 +75,12 @@ namespace RightPanel {
   private const string ConfirmPrefix = "Подтвердите за ";
   private const string ConfirmSuffix = " с";
   public static string TrialStatus(){try {if(!File.Exists(F("active")))return "";return File.ReadAllText(F("active"));}catch{return Checking;}}
+  internal static bool HasSavedConfiguration() { return File.Exists(F("snapshot")); }
+  internal static string TrialError()
+  {
+   try { return File.Exists(F("error")) ? File.ReadAllText(F("error")) : ""; }
+   catch (IOException) { return ""; }
+  }
   public static bool IsConfirmable(string status){return status.StartsWith(ConfirmPrefix,StringComparison.Ordinal);}
   public static bool CanConfirm(){return IsConfirmable(TrialStatus());}
   public static string LocalizeTrialStatus(string status)
@@ -86,28 +92,51 @@ namespace RightPanel {
    return "Testing mode";
   }
   static void Spawn(string args){Process.Start(new ProcessStartInfo(Application.ExecutablePath,args){UseShellExecute=false,CreateNoWindow=true});}
-  public static void StartTrial(int x,int y,int w,int h,int hz){
-   Directory.CreateDirectory(Dir);if(File.Exists(F("error")))File.Delete(F("error"));if(File.Exists(F("active"))||File.Exists(F("snapshot")))throw new Exception(L.Text("Уже есть пробная или сохранённая конфигурация. Сначала восстановите исходный режим.", "A trial or saved configuration already exists. Restore the original mode first."));
-   var d=Display();if(!Ccd.Rates(d.Device,2560,1080).Contains(hz))throw new Exception(L.Text("Частота отсутствует в списке драйвера: ", "The driver does not list this refresh rate: ")+hz);
+  public static void StartTrial(int x,int y,int w,int h,int hz,int panelWidth,int panelHeight){
+   Directory.CreateDirectory(Dir);if(File.Exists(F("active"))||File.Exists(F("snapshot")))throw new Exception(L.Text("Уже есть пробная или сохранённая конфигурация. Сначала восстановите исходный режим.", "A trial or saved configuration already exists. Restore the original mode first."));
+   var d=ActiveDisplay();
+   if(d.SignalWidth!=panelWidth || d.SignalHeight!=panelHeight || x<0 || y<0 || w<=0 || h<=0 ||
+      (long)x+w>panelWidth || (long)y+h>panelHeight)
+    throw new InvalidOperationException(L.Text("Область не подходит для текущего сигнала дисплея.",
+        "The working area does not fit the current display signal."));
+   if(!Ccd.Rates(d.Device,d.SignalWidth,d.SignalHeight).Contains(hz))throw new Exception(L.Text("Частота отсутствует в списке драйвера: ", "The driver does not list this refresh rate: ")+hz);
    uint id=Nv.Id(d.Device);if(Nv.Exists(id,w,h))throw new Exception(L.Text("Пользовательский режим уже существует. Для защиты существующих настроек выберите другое разрешение.", "A custom mode with these dimensions already exists. Choose a different resolution."));
+   File.Delete(F("confirm"));
+   File.Delete(F("cancel"));
+   File.Delete(F("error"));
    File.WriteAllBytes(F("snapshot"),Ccd.Capture());File.WriteAllText(F("active"),Preparing);
-   Spawn("--worker "+x+" "+y+" "+w+" "+h+" "+hz);
+   try { Spawn("--worker "+x+" "+y+" "+w+" "+h+" "+hz+" "+panelWidth+" "+panelHeight); }
+   catch { File.Delete(F("active")); File.Delete(F("snapshot")); throw; }
   }
   public static void Confirm(){if(!CanConfirm())throw new Exception(L.Text("Проверка ещё не готова.", "The trial is not ready to confirm."));File.WriteAllText(F("confirm"),"yes");}
   public static void Restore(){Directory.CreateDirectory(Dir);if(File.Exists(F("active"))){File.WriteAllText(F("cancel"),"yes");return;} if(!File.Exists(F("snapshot")))throw new Exception(L.Text("Исходная конфигурация не сохранена.", "There is no saved original configuration."));Spawn("--restore");}
-  static void RestoreNow(){var d=Display();uint id=Nv.Id(d.Device);Ccd.Restore(File.ReadAllBytes(F("snapshot")),true);Nv.Cleanup(id,F("nv-mode"));Ccd.Restore(File.ReadAllBytes(F("snapshot")),true);File.Delete(F("snapshot"));File.Delete(F("active"));File.Delete(F("confirm"));File.Delete(F("cancel"));}
+  static void RestoreNow(){var d=ActiveDisplay();uint id=Nv.Id(d.Device);Ccd.Restore(File.ReadAllBytes(F("snapshot")),true);Nv.Cleanup(id,F("nv-mode"));Ccd.Restore(File.ReadAllBytes(F("snapshot")),true);File.Delete(F("snapshot"));File.Delete(F("confirm"));File.Delete(F("cancel"));File.Delete(F("active"));}
   public static void Worker(string[] args) {
    try {
-    int x=int.Parse(args[1]),y=int.Parse(args[2]),w=int.Parse(args[3]),h=int.Parse(args[4]),hz=int.Parse(args[5]);var d=Display();
-    Ccd.SelectTiming(d.Device,2560,1080,hz);uint id=Nv.Id(d.Device);
-    Nv.Create(id,w,h,F("nv-mode"));Ccd.ValidateRegion(d.Device,x,y,w,h,2560,1080,hz);Ccd.ApplyRegion(d.Device,x,y,w,h,2560,1080,hz);
+    int x=int.Parse(args[1]),y=int.Parse(args[2]),w=int.Parse(args[3]),h=int.Parse(args[4]),hz=int.Parse(args[5]);var d=ActiveDisplay();
+    int panelWidth=args.Length>7 ? int.Parse(args[6]) : 2560;
+    int panelHeight=args.Length>7 ? int.Parse(args[7]) : 1080;
+    Ccd.SelectTiming(d.Device,panelWidth,panelHeight,hz);uint id=Nv.Id(d.Device);
+    Nv.Create(id,w,h,F("nv-mode"));Ccd.ValidateRegion(d.Device,x,y,w,h,panelWidth,panelHeight,hz);Ccd.ApplyRegion(d.Device,x,y,w,h,panelWidth,panelHeight,hz);
     var end=DateTime.UtcNow.AddSeconds(15);
     while(DateTime.UtcNow<end && !File.Exists(F("cancel"))){
      if(File.Exists(F("confirm"))){Ccd.PersistCurrent();File.Delete(F("confirm"));File.Delete(F("active"));return;}
      File.WriteAllText(F("active"),ConfirmPrefix+Math.Max(0,(int)Math.Ceiling((end-DateTime.UtcNow).TotalSeconds))+ConfirmSuffix);Thread.Sleep(200);
     }
     RestoreNow();
-   } catch(Exception ex){try{RestoreNow();}catch(Exception e){File.WriteAllText(F("error"),ex+L.Text("\r\nОткат: ", "\r\nRollback: ")+e);return;}File.WriteAllText(F("error"),ex.ToString());}
+   } catch(Exception ex){
+    try { File.WriteAllText(F("error"),ex.ToString()); }
+    finally {
+     try { RestoreNow(); }
+     catch(Exception rollback) {
+      File.WriteAllText(F("error"),L.Text("Восстановление не завершилось. Повторите восстановление из главного окна.",
+          "Restore failed. Retry restoration from the main window.")+"\r\n"+ex+"\r\n"+rollback);
+      File.Delete(F("confirm"));
+      File.Delete(F("cancel"));
+      File.Delete(F("active"));
+     }
+    }
+   }
   }
   public static void RestoreWorker(){try{RestoreNow();}catch(Exception ex){File.WriteAllText(F("error"),ex.ToString());}}
  }
