@@ -1,8 +1,8 @@
 # RightPanel
 
-RightPanel fits the Windows desktop into the part of a damaged monitor you can still see. Drag a frame around the usable area in the setup wizard, try the new mode, and confirm it within 15 seconds. If the trial expires, RightPanel attempts to restore the previous display settings.
+RightPanel fits the Windows desktop into the part of a damaged monitor you can still see. Mark the usable area directly on your monitor with the full-screen setup wizard, try the new mode, and confirm it within 15 seconds. If the trial expires, RightPanel attempts to restore the previous display settings.
 
-[**Download RightPanel 0.2.6 alpha**](https://github.com/Rajos12/RightPanel/releases/tag/v0.2.6-alpha) · [Changelog](CHANGELOG.md)
+[**Download RightPanel 0.3.0**](https://github.com/Rajos12/RightPanel/releases/tag/v0.3.0) · [Changelog](CHANGELOG.md)
 
 **Requirements.** Windows 11 x64, .NET Framework 4.8, an NVIDIA GPU with a compatible driver, and a single active display. The executable is unsigned.
 
@@ -12,11 +12,15 @@ RightPanel fits the Windows desktop into the part of a damaged monitor you can s
 | --- | --- |
 | ![RightPanel in Russian with the mint accent](screenshot.png) | ![RightPanel in English with the lavender accent](screenshots/rightpanel-en.png) |
 
+**Full-screen setup wizard**
+
+![Full-screen setup wizard showing the selected area, shaded edges, and keyboard shortcuts](screenshots/setup-wizard.png)
+
 Captured from the application with simulated display readings.
 
 ## Quick start
 
-1. Open **Setup wizard**. Drag the frame around the visible area. Use the arrow keys to move the wizard if part of its window is off-screen. The wizard is also available from the tray menu and with **Ctrl+Shift+S** in the main window.
+1. Open **Setup wizard** from the main window or tray. When the desktop fills the monitor, the wizard opens full-screen. Drag a rectangle around the area you can see, use **Tab** to select an edge, and adjust it with the arrow keys. Arrows move 10 pixels, **Shift** moves 50, and **Ctrl** moves 1. Press **Enter** to review or **Esc** to leave full-screen calibration. If the desktop is already shifted, restore the original mode to calibrate the full monitor.
 2. Start the trial and confirm only if the full selected area is visible. The main window also accepts manual coordinates and refresh rate.
 3. Use **Restore** or **Ctrl+Alt+F11** to request the original configuration. RightPanel reports if the shortcut is already in use.
 4. Use **Diagnostics → Copy report and log** to share display readings, trial results or errors. The local journal is stored in `%LOCALAPPDATA%\RightPanel\diagnostic.log`.

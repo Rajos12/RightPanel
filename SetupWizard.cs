@@ -73,16 +73,46 @@ namespace RightPanel
             actions.Controls.Add(back,1,0);
             actions.Controls.Add(next,2,0);
             layout.Controls.Add(actions,0,5);
-            reset.Text = L.Text("Весь экран","Full display");
-            reset.Click += delegate {
-                diagram.RegionPixels = new Rectangle(0,0,display.SignalWidth,display.SignalHeight);
-                Render();
-            };
+            reset.Text = L.Text("Разметка на экране","Calibrate full screen");
+            reset.Click += delegate { Calibrate(); };
             back.Click += Back;
             next.Click += Next;
             timer.Tick += delegate { ReadTrial(); };
-            Shown += delegate { CenterOnDesktop(); };
+            Shown += delegate {
+                CenterOnDesktop();
+                if (FullscreenCalibration.CanMap(display)) BeginInvoke(new Action(Calibrate));
+            };
             Render();
+        }
+
+        private void Calibrate()
+        {
+            if (!FullscreenCalibration.CanMap(display) || page != Page.Area) return;
+            using (var calibration=new FullscreenCalibration(new Size(display.SignalWidth,display.SignalHeight),
+                SelectedRegion,Screen.FromControl(this)))
+            {
+                if (calibration.ShowDialog(this) == DialogResult.OK)
+                {
+                    diagram.RegionPixels=calibration.Selection;
+                    if (SelectedRegion.Width!=display.SignalWidth || SelectedRegion.Height!=display.SignalHeight)
+                    {
+                        page=Page.Review;
+                        PlaceReviewInSelection();
+                    }
+                }
+            }
+            Render();
+        }
+
+        private void PlaceReviewInSelection()
+        {
+            var screen=Screen.FromControl(this);
+            Rectangle bounds=screen.Bounds, working=screen.WorkingArea;
+            Rectangle area=SelectedRegion;
+            int x=bounds.Left+(int)Math.Round((area.Left+area.Width/2d)*bounds.Width/display.SignalWidth)-Width/2;
+            int y=bounds.Top+(int)Math.Round((area.Top+area.Height/2d)*bounds.Height/display.SignalHeight)-Height/2;
+            Location=new Point(Math.Max(working.Left,Math.Min(working.Right-Width,x)),
+                Math.Max(working.Top,Math.Min(working.Bottom-Height,y)));
         }
 
         private void Render()
@@ -91,7 +121,7 @@ namespace RightPanel
             step.Text = String.Format(L.Text("НАСТРОЙКА  ·  ШАГ {0} ИЗ 3","SETUP  ·  STEP {0} OF 3"),number);
             diagram.Enabled = page == Page.Area;
             diagram.Invalidate();
-            reset.Visible = page == Page.Area;
+            reset.Visible = page == Page.Area && FullscreenCalibration.CanMap(display);
             back.Visible = page != Page.Finished;
             back.Enabled = !busy && !cancelling && !confirmSent;
             next.Enabled = !busy;
@@ -104,8 +134,12 @@ namespace RightPanel
             {
                 case Page.Area:
                     title.Text = L.Text("Где видно изображение?","Where can you see the picture?");
-                    detail.Text = L.Text("Потяните края рамки, чтобы оставить внутри целую часть экрана. Стрелки на клавиатуре двигают окно мастера.",
-                        "Drag the frame edges around the visible part of the display. The arrow keys move the wizard window.");
+                    detail.Text = (FullscreenCalibration.CanMap(display)
+                        ? L.Text("Перетащите границы на схеме или откройте полноэкранную разметку.",
+                            "Drag the edges in the diagram or open full-screen calibration.")
+                        : L.Text("Рабочий стол уже смещён. Для разметки на весь экран восстановите исходный режим.",
+                            "The desktop is already shifted. Restore the original mode before full-screen calibration."))+
+                        Environment.NewLine+L.Text("Сдвиг окна · ","Move window · ")+FullscreenCalibration.KeyboardHint;
                     back.Text = L.Text("Закрыть","Close");
                     next.Text = L.Text("Далее","Next");
                     next.Enabled = region.Width != display.SignalWidth || region.Height != display.SignalHeight;
@@ -222,12 +256,13 @@ namespace RightPanel
         protected override bool ProcessCmdKey(ref Message message, Keys keyData)
         {
             var position = Location;
-            switch (keyData)
+            int amount = FullscreenCalibration.KeyboardStep(keyData);
+            switch (keyData & Keys.KeyCode)
             {
-                case Keys.Left: position.X -= 96; break;
-                case Keys.Right: position.X += 96; break;
-                case Keys.Up: position.Y -= 96; break;
-                case Keys.Down: position.Y += 96; break;
+                case Keys.Left: position.X -= amount; break;
+                case Keys.Right: position.X += amount; break;
+                case Keys.Up: position.Y -= amount; break;
+                case Keys.Down: position.Y += amount; break;
                 default: return base.ProcessCmdKey(ref message,keyData);
             }
             Rectangle bounds = SystemInformation.VirtualScreen;

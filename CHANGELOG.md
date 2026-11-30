@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0
+
+- Added full-screen calibration. Drag a rectangle directly over the usable part of the monitor. RightPanel shades the area outside it and opens the review step within the selected region where possible.
+- Added keyboard adjustment. Tab selects an edge, arrows move it 10 pixels, Shift moves it 50, and Ctrl moves it 1. The same increments move the windowed wizard.
+- Kept the windowed diagram available when the desktop is already shifted or scaled. Restore the original mode to calibrate the whole display.
+- Added a screenshot of the full-screen wizard to the README.
+
 ## 0.2.6-alpha
 
 I’m sorry I released 0.2.5 before I’d tested it thoroughly on Windows. Some buttons drew over each other, and a follow-up test build could fail to start when reading saved profiles. I should have caught both before sharing those builds.

@@ -12,7 +12,7 @@ $references = $assemblies | ForEach-Object {
 
 Push-Location $PSScriptRoot
 try {
-    & $csc /nologo /noconfig /nostdlib+ /target:winexe /platform:x64 /main:RightPanel.Program /optimize+ /out:RightPanel.exe @references Ccd.cs CcdTiming.cs Engine.cs UI.cs Language.cs Material.cs SetupWizard.cs DiagnosticLog.cs
+    & $csc /nologo /noconfig /nostdlib+ /target:winexe /platform:x64 /main:RightPanel.Program /optimize+ /out:RightPanel.exe @references Ccd.cs CcdTiming.cs Engine.cs UI.cs Language.cs Material.cs SetupWizard.cs FullscreenCalibration.cs DiagnosticLog.cs
     if ($LASTEXITCODE -ne 0) { throw "C# compiler failed with exit code $LASTEXITCODE" }
 } finally {
     Pop-Location
