@@ -46,8 +46,14 @@ From a Windows PowerShell prompt in this directory, run `.\build.ps1`. The scrip
 
 ## Background
 
-I built RightPanel through vibe coding. I described how I wanted the app to work and tested it on my PC. AI wrote the code.
+The left side of my monitor broke. I still had plenty of room to work on the right, but Windows kept using the whole screen. I spent a long time tweaking settings to keep windows out of the damaged area and find a way to watch videos in full screen without losing part of the picture.
 
-This experiment was motivated by [ScreenShift](https://github.com/Bluremind/ScreenShift). Review the [ScreenShift license](https://github.com/Bluremind/ScreenShift/blob/main/LICENSE) separately when using its original code or binaries. RightPanel uses Windows CCD and NVIDIA NVAPI.
+While looking for a solution, I came across [ScreenShift](https://github.com/Bluremind/ScreenShift). The source code was public, so I shared it with ChatGPT and started explaining what I wanted to do differently. That's how RightPanel came about.
+
+From there, it was pure vibe coding. I described what I needed, ChatGPT wrote the code, and I ran the app on my PC to see what still needed work. More than anything, I wanted to draw a box around the part of the screen I could see and immediately try out my desktop inside it.
+
+I ended up with an app I use every day. It works the way I wanted it to on my setup. If something similar happened to your monitor, you might find it useful too.
+
+RightPanel uses Windows CCD and NVIDIA NVAPI. If you use ScreenShift's original code or binaries, review the [ScreenShift license](https://github.com/Bluremind/ScreenShift/blob/main/LICENSE) separately.
 
 The repository currently has no declared open-source license.
