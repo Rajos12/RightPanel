@@ -1,5 +1,7 @@
 # RightPanel
 
+**English** · [Русский](README.ru.md)
+
 RightPanel fits the Windows desktop into the part of a damaged monitor you can still see. Mark the usable area directly on your monitor with the full-screen setup wizard, try the new mode, and confirm it within 15 seconds. If the trial expires, RightPanel attempts to restore the previous display settings.
 
 [**Download RightPanel 0.4.0**](https://github.com/Rajos12/RightPanel/releases/tag/v0.4.0) · [Changelog](CHANGELOG.md)
