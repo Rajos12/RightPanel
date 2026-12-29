@@ -46,6 +46,8 @@ From a Windows PowerShell prompt in this directory, run `.\build.ps1`. The scrip
 
 ## Background
 
+I built RightPanel through vibe coding. I described how I wanted the app to work and tested it on my PC. AI wrote the code.
+
 This experiment was motivated by [ScreenShift](https://github.com/Bluremind/ScreenShift). Review the [ScreenShift license](https://github.com/Bluremind/ScreenShift/blob/main/LICENSE) separately when using its original code or binaries. RightPanel uses Windows CCD and NVIDIA NVAPI.
 
 The repository currently has no declared open-source license.
