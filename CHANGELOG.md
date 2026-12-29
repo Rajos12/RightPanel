@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.4.0
+
+- Choose **Monitor** in the main window to adjust one screen on an extended Windows desktop. The preview, refresh rate, full-screen calibration and confirmation window follow your selection.
+- RightPanel checks the other screens before saving a trial. Their resolution and refresh rate should stay unchanged. Windows desktop coordinates may shift to keep adjacent screens connected.
+- Retest a mode saved by 0.3.0 on the same monitor at the same size, even after connecting another display. **Restore** targets the original monitor. Restore before switching the correction to another screen or size.
+- Diagnostics now list all active monitors, their positions and available refresh rates.
+
+Use **Extend** in Windows. One monitor can be corrected at a time. Confirm within 15 seconds only if the picture looks right on both screens. **Ctrl+Alt+F11** requests restoration.
+
+Windows validated a proposed 1881 × 1080 desktop at 180 Hz on a C30SK PRO alongside an E2242 at 1920 × 1080 and 60 Hz. This check did not switch display modes. The executable is unsigned.
+
 ## 0.3.0
 
 - Added full-screen calibration. Drag a rectangle directly over the usable part of the monitor. RightPanel shades the area outside it and opens the review step within the selected region where possible.

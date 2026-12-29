@@ -53,15 +53,17 @@ namespace RightPanel {
  internal static class Engine {
   static readonly string Dir=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"RightPanel");
   static string F(string n){return Path.Combine(Dir,n);}
-  internal static Display ActiveDisplay(){var d=Ccd.Read();if(d.Length!=1)throw new Exception(L.Text("Нужен один активный монитор.", "Exactly one active display is required."));return d[0];}
+  internal static string SavedTarget() {
+   return HasSavedConfiguration() ? Ccd.SavedTarget(File.ReadAllBytes(F("snapshot"))) : null;
+  }
   public static string Diagnose()
   {
    string report;
    try {
-    var d=ActiveDisplay();
-    report=d+string.Format(L.Text("\nДоступные частоты: {0} Гц\nЭксклюзивный полноэкранный режим может сместить изображение.",
-        "\nAvailable refresh rates: {0} Hz\nExclusive fullscreen can move the image."),
-        string.Join(", ",Ccd.Rates(d.Device,d.SignalWidth,d.SignalHeight)));
+    report=string.Join("\n\n",Ccd.Read().Select(d=>d+string.Format(L.Text("\nПоложение: ({0}, {1}) · Доступные частоты: {2} Гц",
+        "\nPosition: ({0}, {1}) · Available refresh rates: {2} Hz"),
+        d.DesktopX,d.DesktopY,string.Join(", ",Ccd.Rates(d.Device,d.SignalWidth,d.SignalHeight)))));
+    report+=L.Text("\nЭксклюзивный полноэкранный режим может сместить изображение.","\nExclusive fullscreen can move the image.");
    } catch(Exception ex) {
     report=L.Text("Ошибка чтения дисплея: ","Could not read display: ")+ex.Message;
    }
@@ -91,31 +93,49 @@ namespace RightPanel {
     return "Confirm within "+status.Substring(ConfirmPrefix.Length,status.Length-ConfirmPrefix.Length-ConfirmSuffix.Length)+" s";
    return "Testing mode";
   }
-  static void Spawn(string args){Process.Start(new ProcessStartInfo(Application.ExecutablePath,args){UseShellExecute=false,CreateNoWindow=true});}
-  public static void StartTrial(int x,int y,int w,int h,int hz,int panelWidth,int panelHeight){
+  static Process Spawn(string args){return Process.Start(new ProcessStartInfo(Application.ExecutablePath,args){UseShellExecute=false,CreateNoWindow=true});}
+  public static void StartTrial(string target,int x,int y,int w,int h,int hz,int panelWidth,int panelHeight){
    DiagnosticLog.Write(string.Format("Trial requested: region=({0},{1}) {2}x{3}, signal={4}x{5} @ {6} Hz",
        x,y,w,h,panelWidth,panelHeight,hz));
-   try { PrepareTrial(x,y,w,h,hz,panelWidth,panelHeight); }
+   try { PrepareTrial(target,x,y,w,h,hz,panelWidth,panelHeight); }
    catch(Exception ex) { DiagnosticLog.Failure("Trial preparation failed",ex); throw; }
   }
-  private static void PrepareTrial(int x,int y,int w,int h,int hz,int panelWidth,int panelHeight)
+  private static void PrepareTrial(string target,int x,int y,int w,int h,int hz,int panelWidth,int panelHeight)
   {
-   Directory.CreateDirectory(Dir);if(File.Exists(F("active"))||File.Exists(F("snapshot")))throw new Exception(L.Text("Уже есть пробная или сохранённая конфигурация. Сначала восстановите исходный режим.", "A trial or saved configuration already exists. Restore the original mode first."));
-   var d=ActiveDisplay();
+   Directory.CreateDirectory(Dir);
+   if(File.Exists(F("active")))throw new Exception(L.Text("Проверка уже запущена.","A trial is already running."));
+   if(File.Exists(F("retry")))throw new Exception(L.Text("Сначала восстановите исходный режим.","Restore the original mode first."));
+   bool reuse=HasSavedConfiguration();
+   if(reuse) {
+    byte[] mode=File.Exists(F("nv-mode")) ? File.ReadAllBytes(F("nv-mode")) : new byte[0];
+    if(!StringComparer.OrdinalIgnoreCase.Equals(target,SavedTarget()) || mode.Length!=144 ||
+       BitConverter.ToInt32(mode,4)!=w || BitConverter.ToInt32(mode,8)!=h)
+     throw new Exception(L.Text("Перед сменой монитора или размера восстановите исходный режим.","Restore the original mode before changing monitor or size."));
+   }
+   var d=Ccd.SelectedDisplay(target);
    DiagnosticLog.Write("Before trial: "+d);
    if(d.SignalWidth!=panelWidth || d.SignalHeight!=panelHeight || x<0 || y<0 || w<=0 || h<=0 ||
       (long)x+w>panelWidth || (long)y+h>panelHeight)
     throw new InvalidOperationException(L.Text("Область не подходит для текущего сигнала дисплея.",
         "The working area does not fit the current display signal."));
    if(!Ccd.Rates(d.Device,d.SignalWidth,d.SignalHeight).Contains(hz))throw new Exception(L.Text("Частота отсутствует в списке драйвера: ", "The driver does not list this refresh rate: ")+hz);
-   uint id=Nv.Id(d.Device);if(Nv.Exists(id,w,h))throw new Exception(L.Text("Пользовательский режим уже существует. Для защиты существующих настроек выберите другое разрешение.", "A custom mode with these dimensions already exists. Choose a different resolution."));
-   File.Delete(F("confirm"));
-   File.Delete(F("cancel"));
-   File.Delete(F("error"));
-   File.WriteAllBytes(F("snapshot"),Ccd.Capture());File.WriteAllText(F("active"),Preparing);
-   DiagnosticLog.Write("Original configuration captured. Starting trial worker.");
-   try { Spawn("--worker "+x+" "+y+" "+w+" "+h+" "+hz+" "+panelWidth+" "+panelHeight); }
-   catch { File.Delete(F("active")); File.Delete(F("snapshot")); throw; }
+   bool exists=Nv.Exists(Nv.Id(d.Device),w,h);
+   if(reuse && !exists)throw new Exception(L.Text("Режим NVIDIA удалён. Сначала восстановите исходный режим.","NVIDIA mode missing. Restore the original mode first."));
+   if(!reuse && exists)throw new Exception(L.Text("Пользовательский режим уже существует. Для защиты существующих настроек выберите другое разрешение.", "A custom mode with these dimensions already exists. Choose a different resolution."));
+   byte[] snapshot=Ccd.Capture(target);
+   using(var status=new StreamWriter(new FileStream(F("active"),FileMode.CreateNew,FileAccess.Write))) status.Write(Preparing);
+   bool created=false;
+   try {
+    File.Delete(F("confirm"));
+    File.Delete(F("cancel"));
+    File.Delete(F("error"));
+    using(var file=new FileStream(F(reuse?"retry":"snapshot"),FileMode.CreateNew,FileAccess.Write)) {
+     created=true;
+     file.Write(snapshot,0,snapshot.Length);
+    }
+    DiagnosticLog.Write(reuse?"Retesting saved mode.":"Original configuration captured. Starting trial worker.");
+    Spawn("--worker "+x+" "+y+" "+w+" "+h+" "+hz+" "+panelWidth+" "+panelHeight).Dispose();
+   } catch { if(created) File.Delete(F(reuse?"retry":"snapshot")); File.Delete(F("active")); throw; }
   }
   public static void Confirm()
   {
@@ -136,43 +156,54 @@ namespace RightPanel {
     }
     if(!File.Exists(F("snapshot")))throw new Exception(L.Text("Исходная конфигурация не сохранена.", "There is no saved original configuration."));
     DiagnosticLog.Write("Manual restoration requested.");
-    Spawn("--restore");
+    using(var process=Spawn("--restore")) {
+     process.WaitForExit();
+     if(process.ExitCode!=0) throw new InvalidOperationException(TrialError());
+    }
    } catch(Exception ex) { DiagnosticLog.Failure("Restoration request failed",ex); throw; }
   }
-  static void RestoreNow()
+  static void RestoreNow(bool rollback)
   {
    DiagnosticLog.Write("Restoring original configuration.");
-   var d=ActiveDisplay();
-   uint id=Nv.Id(d.Device);
-   Ccd.Restore(File.ReadAllBytes(F("snapshot")),true);
-   Nv.Cleanup(id,F("nv-mode"));
-   Ccd.Restore(File.ReadAllBytes(F("snapshot")),true);
+   bool retry=rollback && File.Exists(F("retry"));
+   byte[] snapshot=File.ReadAllBytes(F(retry?"retry":"snapshot"));
+   string target=Ccd.SavedTarget(snapshot);
+   if(retry) Ccd.Restore(snapshot,true,null);
+   else Ccd.Restore(snapshot,rollback,delegate {
+    if(File.Exists(F("nv-mode"))) Nv.Cleanup(Nv.Id(Ccd.SelectedDisplay(target).Device),F("nv-mode"));
+   });
    DiagnosticLog.Write("Original configuration restored.");
-   File.Delete(F("snapshot"));
+   File.Delete(F("retry"));
+   if(!retry) File.Delete(F("snapshot"));
    File.Delete(F("confirm"));
    File.Delete(F("cancel"));
    File.Delete(F("active"));
   }
   public static void Worker(string[] args) {
    try {
-    int x=int.Parse(args[1]),y=int.Parse(args[2]),w=int.Parse(args[3]),h=int.Parse(args[4]),hz=int.Parse(args[5]);var d=ActiveDisplay();
+    int x=int.Parse(args[1]),y=int.Parse(args[2]),w=int.Parse(args[3]),h=int.Parse(args[4]),hz=int.Parse(args[5]);
+    bool retry=File.Exists(F("retry"));
+    byte[] snapshot=File.ReadAllBytes(F(retry?"retry":"snapshot"));
+    string target=Ccd.SavedTarget(snapshot);
     int panelWidth=args.Length>7 ? int.Parse(args[6]) : 2560;
     int panelHeight=args.Length>7 ? int.Parse(args[7]) : 1080;
     DiagnosticLog.Write("Selecting physical timing.");
-    Ccd.SelectTiming(d.Device,panelWidth,panelHeight,hz);
-    uint id=Nv.Id(d.Device);
-    DiagnosticLog.Write("Creating NVIDIA custom mode.");
-    Nv.Create(id,w,h,F("nv-mode"));
-    DiagnosticLog.Write("Validating working area with Windows CCD.");
-    Ccd.ValidateRegion(d.Device,x,y,w,h,panelWidth,panelHeight,hz);
-    DiagnosticLog.Write("Applying working area with Windows CCD.");
-    Ccd.ApplyRegion(d.Device,x,y,w,h,panelWidth,panelHeight,hz);
+    Ccd.SelectTiming(target,panelWidth,panelHeight,hz);
+    if(!retry) {
+     uint id=Nv.Id(Ccd.SelectedDisplay(target).Device);
+     if(Nv.Exists(id,w,h)) throw new InvalidOperationException(L.Text("Пользовательский режим уже существует.","Custom mode already exists."));
+     DiagnosticLog.Write("Creating NVIDIA custom mode.");
+     Nv.Create(id,w,h,F("nv-mode"));
+    }
+    DiagnosticLog.Write("Validating and applying working area with Windows CCD.");
+    Action persist=Ccd.ApplyRegion(snapshot,x,y,w,h,panelWidth,panelHeight,hz);
     DiagnosticLog.Write("Trial mode applied. Waiting up to 15 seconds for confirmation.");
     var end=DateTime.UtcNow.AddSeconds(15);
     while(DateTime.UtcNow<end && !File.Exists(F("cancel"))){
      if(File.Exists(F("confirm"))) {
-      Ccd.PersistCurrent();
+      persist();
       DiagnosticLog.Write("Trial confirmed and mode saved.");
+      File.Delete(F("retry"));
       File.Delete(F("confirm"));
       File.Delete(F("active"));
       return;
@@ -180,12 +211,12 @@ namespace RightPanel {
      File.WriteAllText(F("active"),ConfirmPrefix+Math.Max(0,(int)Math.Ceiling((end-DateTime.UtcNow).TotalSeconds))+ConfirmSuffix);Thread.Sleep(200);
     }
     DiagnosticLog.Write(File.Exists(F("cancel")) ? "Trial cancelled." : "Trial timed out.");
-    RestoreNow();
+    RestoreNow(true);
    } catch(Exception ex){
     DiagnosticLog.Failure("Trial worker failed",ex);
     try { File.WriteAllText(F("error"),ex.ToString()); }
     finally {
-     try { RestoreNow(); }
+     try { RestoreNow(true); }
      catch(Exception rollback) {
       DiagnosticLog.Failure("Rollback failed",rollback);
       File.WriteAllText(F("error"),L.Text("Восстановление не завершилось. Повторите восстановление из главного окна.",
@@ -197,7 +228,7 @@ namespace RightPanel {
     }
    }
   }
-  public static void RestoreWorker(){try{RestoreNow();}catch(Exception ex){DiagnosticLog.Failure("Restore worker failed",ex);File.WriteAllText(F("error"),ex.ToString());}}
+  public static void RestoreWorker(){try{RestoreNow(false);}catch(Exception ex){DiagnosticLog.Failure("Restore worker failed",ex);File.WriteAllText(F("error"),ex.ToString());Environment.ExitCode=1;}}
  }
  internal static class Program
  {

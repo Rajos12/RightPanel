@@ -365,7 +365,7 @@ namespace RightPanel
         private int value;
         private bool syncing;
         internal int Minimum { get; private set; }
-        internal int Maximum { get; private set; }
+        internal int Maximum { get; set; }
         internal bool Valid { get; private set; }
         internal event EventHandler ValueChanged;
 

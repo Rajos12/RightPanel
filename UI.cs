@@ -195,7 +195,11 @@ namespace RightPanel
         private readonly ContextMenuStrip menu = new ContextMenuStrip();
         private readonly ToolTip tips = new ToolTip();
         private readonly MaterialButton wizard = Theme.Button("",ButtonStyle.Outlined);
-        private readonly Display detectedDisplay;
+        private Display detectedDisplay;
+        private string selectedTarget;
+        private readonly MaterialButton chooseDisplay = Theme.Button("",ButtonStyle.Outlined);
+        private readonly ContextMenuStrip displayMenu = new ContextMenuStrip();
+        private readonly Label physical = Theme.Label("",Theme.Muted,8.5f);
         private readonly MaterialButton test = Theme.Button("",ButtonStyle.Filled);
         private readonly MaterialButton restore = Theme.Button("",ButtonStyle.Outlined);
         private readonly MaterialButton diag = Theme.Button("",ButtonStyle.Text);
@@ -290,7 +294,11 @@ namespace RightPanel
             Location = new Point(Math.Max(screen.Left,screen.Left + (screen.Width-Width)*2/3),
                 Math.Max(screen.Top,screen.Top + (screen.Height-Height)/2));
             DiagnosticLog.Write("Reading the display at startup.");
-            try { detectedDisplay = Engine.ActiveDisplay(); }
+            try {
+                selectedTarget=Engine.SavedTarget();
+                detectedDisplay=FindDisplay(Ccd.Read());
+                selectedTarget=detectedDisplay.TargetPath;
+            }
             catch (Exception ex) { DiagnosticLog.Failure("Initial display detection failed",ex); }
             if (detectedDisplay != null && detectedDisplay.SignalWidth > 0 && detectedDisplay.SignalHeight > 0)
             {
@@ -414,12 +422,13 @@ namespace RightPanel
             header.Controls.Add(close,5,0);
             layout.Controls.Add(header,0,0);
 
-            var statusCard = new MaterialCard { Dock=DockStyle.Fill,ColumnCount=3,RowCount=1,
+            var statusCard = new MaterialCard { Dock=DockStyle.Fill,ColumnCount=4,RowCount=1,
                 Padding=new Padding(12,7,12,7),Margin=new Padding(0,0,0,12) };
             Style(delegate { statusCard.BackColor = Theme.Surface; });
             statusCard.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,48));
             statusCard.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
             statusCard.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,77));
+            statusCard.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,122));
             statusCard.RowStyles.Add(new RowStyle(SizeType.Percent,100));
             statusCard.Controls.Add(new DisplayGlyph(false),0,0);
             var readings = new TableLayoutPanel { Dock=DockStyle.Fill,ColumnCount=1,RowCount=2,
@@ -437,6 +446,14 @@ namespace RightPanel
             frequency = new MaterialBadge { Dock=DockStyle.Fill,Margin=new Padding(3,9,0,9),
                 Font=new Font("Segoe UI",9,FontStyle.Bold) };
             statusCard.Controls.Add(frequency,2,0);
+            chooseDisplay.Margin=new Padding(9,5,0,5);
+            chooseDisplay.Click+=delegate { ShowDisplays(); };
+            Translate(delegate {
+                chooseDisplay.Text=L.Text("Монитор ▾","Monitor ▾");
+                chooseDisplay.AccessibleName=L.Text("Выбрать монитор","Choose monitor");
+                tips.SetToolTip(chooseDisplay,chooseDisplay.AccessibleName);
+            });
+            statusCard.Controls.Add(chooseDisplay,3,0);
             layout.Controls.Add(statusCard,0,1);
 
             var area = new MaterialCard { Dock=DockStyle.Fill,ColumnCount=1,RowCount=3,
@@ -448,8 +465,8 @@ namespace RightPanel
             var areaTitle = Caption("Рабочая область", "Working area", Theme.Ink,12);
             areaTitle.Font = new Font("Segoe UI",12,FontStyle.Bold);
             areaHeader.Controls.Add(areaTitle,0,0);
-            string panelSize = preview.PanelWidth + " × " + preview.PanelHeight;
-            var physical = Caption("Матрица " + panelSize, "Panel " + panelSize, Theme.Muted,8.5f);
+            Style(delegate { physical.ForeColor=Theme.Muted; });
+            Translate(UpdatePanelLabel);
             physical.TextAlign = ContentAlignment.MiddleRight;
             areaHeader.Controls.Add(physical,1,0);
             area.Controls.Add(areaHeader,0,0);
@@ -537,7 +554,8 @@ namespace RightPanel
                 if (canConfirm) { await Command(Engine.Confirm,delegate { return L.Text("Пробный режим подтверждён.","Trial mode confirmed."); }); return; }
                 if (!ValidBounds()) { Notice(delegate { return L.Text("Рабочая область выходит за границы матрицы.","The working area is outside the panel bounds."); }); return; }
                 int[] v = Values();
-                await Command(delegate { Engine.StartTrial(v[0],v[1],v[2],v[3],v[4],preview.PanelWidth,preview.PanelHeight); },delegate { return L.Text("Проверка отправлена драйверу.","Trial request sent to the driver."); });
+                Display display=detectedDisplay;
+                await Command(delegate { Engine.StartTrial(display.TargetPath,v[0],v[1],v[2],v[3],v[4],display.SignalWidth,display.SignalHeight); },delegate { return L.Text("Проверка отправлена драйверу.","Trial request sent to the driver."); });
             };
             UpdateHotkey();
             Notice(delegate { return L.Text("Пробный режим требует подтверждения в течение 15 секунд.","Confirm the trial within 15 seconds to keep the new mode."); });
@@ -658,13 +676,86 @@ namespace RightPanel
         private void RefreshButtons()
         {
             test.Text = canConfirm ? L.Text("Подтвердить", "Confirm") : L.Text("Проверить режим", "Test mode");
-            test.Enabled = !busy && (canConfirm || (!pending && ValidBounds()));
-            wizard.Enabled = !busy && !pending;
+            chooseDisplay.Enabled = !busy && !pending && !wizardOpen;
+            test.Enabled = !busy && (canConfirm || (!pending && detectedDisplay!=null && ValidBounds()));
+            wizard.Enabled = !busy && !pending && detectedDisplay!=null;
             restore.Enabled = !busy;
             diag.Enabled = !busy;
             foreach (var n in numbers) n.Enabled = !pending && !busy;
             preview.Enabled = profiles.Enabled = !pending && !busy;
             save.Enabled = !pending && !busy && ValidBounds();
+        }
+
+        private Display FindDisplay(Display[] displays)
+        {
+            if(selectedTarget==null)
+            {
+                Display primary=Array.Find(displays,d=>d.DesktopX==0 && d.DesktopY==0);
+                if(primary!=null) selectedTarget=primary.TargetPath;
+            }
+            Display display=displays[Ccd.UniqueDisplay(displays,selectedTarget)];
+            if(display.SignalWidth<=0 || display.SignalHeight<=0)
+                throw new InvalidOperationException(L.Text("Нет сигнала монитора.","No display signal."));
+            return display;
+        }
+
+        private void UpdatePanelLabel()
+        {
+            physical.Text=L.Text("Матрица ","Panel ")+preview.PanelWidth+" × "+preview.PanelHeight;
+        }
+
+        private void ShowDisplays()
+        {
+            if(pending || busy || wizardOpen) return;
+            try {
+                while(displayMenu.Items.Count>0) displayMenu.Items[0].Dispose();
+                displayMenu.BackColor=Theme.Surface;
+                displayMenu.ForeColor=Theme.Ink;
+                foreach(Display display in Ccd.Read())
+                {
+                    string caption=String.Format("{0}   ·   {1} × {2}   ·   {3:0.##} {4}",
+                        display.Caption,display.SignalWidth,display.SignalHeight,display.Hz,L.Text("Гц","Hz"));
+                    if(display.DesktopX==0 && display.DesktopY==0) caption+=L.Text("   (основной)","   (primary)");
+                    var item=new ToolStripMenuItem(caption.Replace("&","&&"));
+                    item.Checked=StringComparer.OrdinalIgnoreCase.Equals(display.TargetPath,selectedTarget);
+                    item.Enabled=!display.Cloned && display.Rotation==1 && !String.IsNullOrEmpty(display.TargetPath);
+                    item.Click+=delegate {
+                        if(pending || busy || wizardOpen) return;
+                        if(!item.Checked) detectedDisplay=null;
+                        selectedTarget=display.TargetPath;
+                        RefreshButtons();
+                        RefreshActual();
+                    };
+                    displayMenu.Items.Add(item);
+                }
+                displayMenu.Show(chooseDisplay,new Point(0,chooseDisplay.Height));
+            } catch(Exception ex) { ShowError(ex.Message); }
+        }
+
+        private void UpdateDisplay(Display display)
+        {
+            bool reset=detectedDisplay==null || !StringComparer.OrdinalIgnoreCase.Equals(detectedDisplay.TargetPath,display.TargetPath)
+                || preview.PanelWidth!=display.SignalWidth || preview.PanelHeight!=display.SignalHeight;
+            detectedDisplay=display;
+            if(reset)
+            {
+                preview.PanelWidth=display.SignalWidth;
+                preview.PanelHeight=display.SignalHeight;
+                numbers[0].Maximum=preview.PanelWidth-1;
+                numbers[1].Maximum=preview.PanelHeight-1;
+                numbers[2].Maximum=preview.PanelWidth;
+                numbers[3].Maximum=preview.PanelHeight;
+                UpdatePanelLabel();
+                LoadProfiles();
+            }
+            actual.Text=display.Caption;
+            signal.Text=String.Format(L.Text("Стол {0} × {1}  ·  Сигнал {2} × {3}",
+                "Desktop {0} × {1}  ·  Signal {2} × {3}"),
+                display.Width,display.Height,display.SignalWidth,display.SignalHeight);
+            frequency.Text=String.Format(L.Text("{0:0.##} Гц","{0:0.##} Hz"),display.Hz);
+            tips.SetToolTip(actual,actual.Text);
+            tips.SetToolTip(signal,signal.Text);
+            RefreshButtons();
         }
 
         private async void RefreshActual()
@@ -675,19 +766,15 @@ namespace RightPanel
             {
                 do {
                     refreshAgain = false;
-                    Display display = await Task.Run(new Func<Display>(Engine.ActiveDisplay));
+                    Display[] displays = await Task.Run(new Func<Display[]>(Ccd.Read));
                     if (IsDisposed) return;
-                    actual.Text = display.Name;
-                    signal.Text = String.Format(L.Text("Рабочий стол {0} × {1}  ·  Сигнал {2} × {3}",
-                        "Desktop {0} × {1}  ·  Signal {2} × {3}"),
-                        display.Width,display.Height,display.SignalWidth,display.SignalHeight);
-                    frequency.Text = String.Format(L.Text("{0:0.##} Гц","{0:0.##} Hz"),display.Hz);
-                    tips.SetToolTip(actual,actual.Text);
-                    tips.SetToolTip(signal,signal.Text);
+                    UpdateDisplay(FindDisplay(displays));
                 } while (refreshAgain);
             }
             catch(Exception ex) {
                 if (!IsDisposed) {
+                    detectedDisplay=null;
+                    RefreshButtons();
                     actual.Text = ex.Message;
                     signal.Text = frequency.Text = "";
                     tips.SetToolTip(actual,ex.Message);
@@ -707,7 +794,13 @@ namespace RightPanel
                 string message = pending ? Engine.LocalizeTrialStatus(state) : notice;
                 note.ForeColor = pending ? Theme.Accent : Theme.Muted;
                 if (note.Text != message) { note.Text = message; tips.SetToolTip(note,message); }
-                if (pending != oldPending) RefreshActual();
+                if (pending != oldPending) {
+                    RefreshActual();
+                    if(!pending) {
+                        string error=Engine.TrialError();
+                        if(error.Length>0) Notice(error.Split('\r','\n')[0]);
+                    }
+                }
                 RefreshButtons();
             } catch (Exception ex) { canConfirm=false; pending=false; Notice(ex.Message); RefreshButtons(); }
         }
@@ -729,7 +822,7 @@ namespace RightPanel
             restoring = true;
             try
             {
-                if (!busy) { await Command(Engine.Restore,delegate { return L.Text("Запрошено восстановление исходного режима.","Original mode restoration requested."); }); }
+                if (!busy) { await Command(Engine.Restore,delegate { return L.Text("Восстановление запрошено.","Restore requested."); }); }
                 else { await Task.Run(new Action(Engine.Restore)); if (!IsDisposed) RefreshActual(); }
             } catch(Exception ex) { if (!IsDisposed) ShowError(ex.Message); }
             finally { restoring=false; }
@@ -855,7 +948,7 @@ namespace RightPanel
             wizardOpen = true;
             try
             {
-                Display display = Engine.ActiveDisplay();
+                Display display = Ccd.SelectedDisplay(selectedTarget);
                 if (display.SignalWidth != preview.PanelWidth || display.SignalHeight != preview.PanelHeight)
                     throw new InvalidOperationException(L.Text("Режим дисплея изменился. Перезапустите RightPanel.",
                         "The display mode has changed. Restart RightPanel."));
@@ -878,6 +971,7 @@ namespace RightPanel
 
         private void LoadProfiles()
         {
+            saved.Clear();
             string name = L.Text("Весь экран","Full display");
             int initialHz = detectedDisplay == null ? 60 : Math.Max(1,Math.Min(1000,(int)Math.Round(detectedDisplay.Hz)));
             if (preview.PanelWidth == 2560 && preview.PanelHeight == 1080)
@@ -961,7 +1055,7 @@ namespace RightPanel
         protected override void Dispose(bool disposing)
         {
             if(disposing) {
-                tick.Dispose(); tips.Dispose(); icon.Visible=false; icon.Dispose(); menu.Dispose(); profileMenu.Dispose(); panelIcon.Dispose();
+                tick.Dispose(); tips.Dispose(); icon.Visible=false; icon.Dispose(); menu.Dispose(); profileMenu.Dispose(); displayMenu.Dispose(); panelIcon.Dispose();
             }
             base.Dispose(disposing);
         }

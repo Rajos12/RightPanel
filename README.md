@@ -2,9 +2,11 @@
 
 RightPanel fits the Windows desktop into the part of a damaged monitor you can still see. Mark the usable area directly on your monitor with the full-screen setup wizard, try the new mode, and confirm it within 15 seconds. If the trial expires, RightPanel attempts to restore the previous display settings.
 
-[**Download RightPanel 0.3.0**](https://github.com/Rajos12/RightPanel/releases/tag/v0.3.0) · [Changelog](CHANGELOG.md)
+[**Download RightPanel 0.4.0**](https://github.com/Rajos12/RightPanel/releases/tag/v0.4.0) · [Changelog](CHANGELOG.md)
 
-**Requirements.** Windows 11 x64, .NET Framework 4.8, an NVIDIA GPU with a compatible driver, and a single active display. The executable is unsigned.
+**Requirements.** Windows 11 x64, .NET Framework 4.8 and an NVIDIA GPU with a compatible driver. Use Extend for multiple displays. The executable is unsigned.
+
+Choose **Monitor** in the top card to select the screen to adjust. Only one monitor can have an active correction at a time. Restore always targets the monitor saved with the original configuration. You can retest an existing RightPanel mode on the same monitor at the same size, including a mode saved by 0.3.0. Restore before changing the corrected monitor or resolution. Keep displays connected during the trial.
 
 ## Screenshots
 
@@ -34,11 +36,11 @@ RightPanel remembers your language, accent color and saved profiles. Closing the
 - A DXGI borderless test retained the CCD configuration. Browser and player fullscreen video, reboot persistence, input latency and FPS have not been verified.
 - In a DXGI exclusive fullscreen test the driver centered the 1881-pixel source at X=339, exposing part of the image to the damaged area. This release does not correct that behavior.
 - The tested HDMI connection reports 60, 120 and 180 Hz at 2560 × 1080. 200 Hz depends on the monitor input, cable and driver modes and was not tested.
-- The latest test build applied and saved an 1881 × 1080 desktop with X=679 on the C30SK PRO at 180 Hz. Other monitors and the wizard’s timeout behavior in this build still need hardware validation.
+- For 0.4.0, Windows validated a proposed 1881 × 1080 desktop with X=679 on the C30SK PRO at 180 Hz alongside an E2242 at 1920 × 1080 and 60 Hz. Actual mode switching and timeout recovery with both monitors connected still need hardware validation.
 
 ## Build from source
 
-From a Windows PowerShell prompt in this directory, run `.\build.ps1`. Install the .NET Framework 4.8 Developer Pack for the SDK reference assemblies.
+From a Windows PowerShell prompt in this directory, run `.\build.ps1`. The script prefers the .NET Framework 4.8 Developer Pack reference assemblies and can fall back to the installed .NET Framework 4.8 or newer runtime.
 
 ## Background
 

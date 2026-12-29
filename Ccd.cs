@@ -19,6 +19,10 @@ namespace RightPanel
         public double Hz, PathHz;
         public uint Rotation, Scaling, Technology, ScanLine;
         public bool Virtual, Cloned;
+        public string Caption
+        {
+            get { return Device.Replace(@"\\.\DISPLAY","") + "  ·  " + Name; }
+        }
         public override string ToString()
         {
             return string.Format(CultureInfo.InvariantCulture,
@@ -34,7 +38,7 @@ namespace RightPanel
         private const uint QueryFlags = 0x2 | 0x10 | 0x40; // active, virtual mode, virtual refresh
         private const uint SetFlags = 0x20 | 0x8000 | 0x20000; // supplied, virtual mode/refresh aware
         private const uint Validate = 0x40, Apply = 0x80, Save = 0x200;
-        private const int SnapshotMagic = 0x31444352;
+        private const int LegacyMagic = 0x31444352, SnapshotMagic = 0x32444352;
         private const int MaxPaths = 512, MaxModes = 4096;
         [StructLayout(LayoutKind.Sequential)] private struct Adapter { public uint Low; public int High; }
         [StructLayout(LayoutKind.Sequential)] private struct Rational
@@ -124,6 +128,7 @@ namespace RightPanel
             public Link[] Links;
             public Mode[] Modes;
             public string[] Targets;
+            public int Selected;
             public int Execute(uint action)
             {
                 return SetDisplayConfig((uint)Links.Length, Links, (uint)Modes.Length, Modes, SetFlags | action);
@@ -203,32 +208,37 @@ namespace RightPanel
             return result;
         }
         public static Display[] Read() { return Displays(Query()); }
-        private static int UniqueDisplay(Display[] displays, string device)
+        internal static int UniqueDisplay(Display[] displays, string target)
         {
-            int index=Array.FindIndex(displays,d=>string.Equals(d.Device,device,StringComparison.OrdinalIgnoreCase));
-            if(index < 0) throw new InvalidOperationException(L.Text("Дисплей недоступен: ", "Display unavailable: ") + device);
+            int index=Array.FindIndex(displays,d=>string.Equals(d.TargetPath,target,StringComparison.OrdinalIgnoreCase));
+            if(string.IsNullOrEmpty(target) || index < 0 || displays.Count(d=>StringComparer.OrdinalIgnoreCase.Equals(d.TargetPath,target))!=1)
+                throw new InvalidOperationException(L.Text("Выбранный монитор недоступен. Проверьте подключение.", "Selected monitor unavailable. Check the connection."));
             if(displays[index].Cloned) throw new InvalidOperationException(L.Text("Этот источник Windows сейчас используется группой дублирования.", "This Windows display source is currently part of a clone group."));
             if(displays[index].Rotation != 1) throw new InvalidOperationException(L.Text("Для этого профиля нужна обычная ориентация экрана.", "This profile requires the default screen orientation."));
             return index;
+        }
+        public static Display SelectedDisplay(string target)
+        {
+            Display[] active=Read();
+            return active[UniqueDisplay(active,target)];
         }
         private static bool TimingMatches(Display d, int width, int height, double hz)
         {
             return d.SignalWidth == width && d.SignalHeight == height && Math.Abs(d.Hz-hz)<0.25 &&
                 d.ScanLine == 1 && (d.PathHz <= 0 || Math.Abs(d.PathHz-hz)<0.25);
         }
-        public static void SelectTiming(string device,int physicalWidth,int physicalHeight,double hz)
+        public static void SelectTiming(string target,int physicalWidth,int physicalHeight,double hz)
         {
-            Display[] active=Read();
-            int index=UniqueDisplay(active,device);
-            if(TimingMatches(active[index],physicalWidth,physicalHeight,hz)) return;
-            RequestTiming(device,physicalWidth,physicalHeight,hz);
+            Display active=SelectedDisplay(target);
+            if(TimingMatches(active,physicalWidth,physicalHeight,hz)) return;
+            RequestTiming(active.Device,physicalWidth,physicalHeight,hz);
             for (int i=0;i<8;++i)
             {
-                active=Read(); index=UniqueDisplay(active,device);
-                if(TimingMatches(active[index],physicalWidth,physicalHeight,hz)) return;
+                active=SelectedDisplay(target);
+                if(TimingMatches(active,physicalWidth,physicalHeight,hz)) return;
                 Thread.Sleep(70);
             }
-            throw new InvalidOperationException(L.Text("Драйвер выбрал другой физический режим: ", "The driver selected a different physical mode: ") + active[index]);
+            throw new InvalidOperationException(L.Text("Драйвер выбрал другой физический режим: ", "The driver selected a different physical mode: ") + active);
         }
         public static bool Matches(Display d,int x,int y,int width,int height,int physicalWidth,int physicalHeight,double hz)
         {
@@ -238,39 +248,70 @@ namespace RightPanel
                 d.ClipX==0 && d.ClipY==0 && d.ClipWidth==width && d.ClipHeight==height &&
                 (d.Scaling==1 || d.Scaling==2 || d.Scaling==3 || d.Scaling==4);
         }
-        private static State PlanRegion(string device,int x,int y,int width,int height,int physicalWidth,int physicalHeight,double hz)
+        // Keep touching edges together. The primary origin must remain (0,0), including
+        // when the selected display is to the left of or above the primary.
+        private static void ResizeDesktop(State state,int index,int width,int height)
+        {
+            int source=state.Links[index].SourceIndex;
+            Source old=state.Modes[source].Source;
+            int right=checked(old.Origin.X+(int)old.Width), bottom=checked(old.Origin.Y+(int)old.Height);
+            int dx=width-(int)old.Width, dy=height-(int)old.Height;
+            foreach(int other in state.Links.Select(p=>p.SourceIndex).Distinct())
+            {
+                if(!ValidMode(state,other,1)) throw new InvalidDataException("CCD source");
+                Point origin=state.Modes[other].Source.Origin;
+                if(right<=0 ? origin.X<right : origin.X>=right) origin.X+=right<=0 ? -dx : dx;
+                if(bottom<=0 ? origin.Y<bottom : origin.Y>=bottom) origin.Y+=bottom<=0 ? -dy : dy;
+                state.Modes[other].Source.Origin=origin;
+            }
+            state.Modes[source].Source.Width=(uint)width;
+            state.Modes[source].Source.Height=(uint)height;
+        }
+
+        private static State PlanRegion(byte[] snapshot,int x,int y,int width,int height,int physicalWidth,int physicalHeight,double hz)
         {
             if(x<0 || y<0 || width<=0 || height<=0 || (long)x+width>physicalWidth || (long)y+height>physicalHeight)
                 throw new ArgumentOutOfRangeException("region",L.Text("Рабочая область выходит за края физического сигнала.", "The working area extends beyond the physical signal."));
-            State state=Query(); Display[] displays=Displays(state); int i=UniqueDisplay(displays,device);
+            // NVAPI can temporarily rearrange the desktop. Start from the pre-trial
+            // layout and take only the selected signal timing from the live driver.
+            State state=Decode(snapshot), live=Query();
+            Rebind(state,live);
+            int i=state.Selected;
+            Display[] displays=Displays(live);
+            int current=UniqueDisplay(displays,state.Targets[i]);
             Link path=state.Links[i];
-            if(!TimingMatches(displays[i],physicalWidth,physicalHeight,hz)) throw new InvalidOperationException(L.Text("Запрошенный физический режим сейчас не активен.", "The requested physical mode is not active."));
+            if(!TimingMatches(displays[current],physicalWidth,physicalHeight,hz)) throw new InvalidOperationException(L.Text("Запрошенный физический режим сейчас не активен.", "The requested physical mode is not active."));
+            CopySignal(live,current,state,i);
             if(!path.Virtual || !ValidMode(state,path.ImageIndex,3) || !ValidMode(state,path.SourceIndex,1))
                 throw new NotSupportedException(L.Text("Драйвер не предоставил этому дисплею виртуальный режим CCD.", "The driver did not expose a virtual CCD mode for this display."));
             // DWM renders the source at the logical size and places it on an equally sized rectangle.
             // The complete VidPn surface has the signal's active dimensions, including the damaged strip.
-            state.Modes[path.SourceIndex].Source.Width=(uint)width;
-            state.Modes[path.SourceIndex].Source.Height=(uint)height;
+            ResizeDesktop(state,i,width,height);
             state.Modes[path.ImageIndex].Image=new DesktopImage { Surface=new Point(physicalWidth,physicalHeight),
                 Region=new Rect(x,y,width,height), Clip=new Rect(0,0,width,height) };
             state.Links[i].Target.Scaling=1; // DISPLAYCONFIG_SCALING_IDENTITY
             return state;
         }
-        public static void ValidateRegion(string device,int x,int y,int width,int height,int physicalWidth,int physicalHeight,double hz)
+        public static Action ApplyRegion(byte[] snapshot,int x,int y,int width,int height,int physicalWidth,int physicalHeight,double hz)
         {
-            State candidate=PlanRegion(device,x,y,width,height,physicalWidth,physicalHeight,hz);
-            Check(candidate.Execute(Validate),"SetDisplayConfig VALIDATE");
-        }
-        public static void ApplyRegion(string device,int x,int y,int width,int height,int physicalWidth,int physicalHeight,double hz)
-        {
-            SelectTiming(device,physicalWidth,physicalHeight,hz);
-            State candidate=PlanRegion(device,x,y,width,height,physicalWidth,physicalHeight,hz);
+            string target=SavedTarget(snapshot);
+            SelectTiming(target,physicalWidth,physicalHeight,hz);
+            State candidate=PlanRegion(snapshot,x,y,width,height,physicalWidth,physicalHeight,hz);
+            Display[] expected=Displays(candidate);
             candidate.Set(Apply);
-            Display[] read=Read(); Display actual=read[UniqueDisplay(read,device)];
-            if(!Matches(actual,x,y,width,height,physicalWidth,physicalHeight,hz))
-                throw new InvalidOperationException(L.Text("Фактические параметры после SetDisplayConfig отличаются: ", "Actual settings after SetDisplayConfig differ: ")+actual);
+            Action<bool> verify=delegate(bool save) {
+                State live=Query();
+                Display[] read=Displays(live);
+                Display actual=read[UniqueDisplay(read,target)], wanted=expected[candidate.Selected];
+                if(!Matches(actual,x,y,width,height,physicalWidth,physicalHeight,hz) ||
+                    actual.DesktopX!=wanted.DesktopX || actual.DesktopY!=wanted.DesktopY)
+                    throw new InvalidOperationException(L.Text("Фактические параметры после SetDisplayConfig отличаются: ", "Actual settings after SetDisplayConfig differ: ")+actual);
+                VerifyGeometry(expected,read,candidate.Selected);
+                if(save) live.Set(Apply | Save);
+            };
+            verify(false);
+            return delegate { verify(true); };
         }
-        public static void PersistCurrent() { Query().Set(Apply | Save); }
 
         private static byte[] RawArray<T>(T[] data) where T:struct
         {
@@ -294,18 +335,23 @@ namespace RightPanel
             finally { pin.Free(); }
             return result;
         }
-        public static byte[] Capture()
+        public static byte[] Capture(string target)
         {
             State s=Query();
+            Display[] displays=Displays(s);
+            int selected=UniqueDisplay(displays,target);
+            if(!ValidMode(s,s.Links[selected].ImageIndex,3))
+                throw new NotSupportedException(L.Text("Нет виртуального режима CCD.", "No virtual CCD mode available."));
             using(var output=new MemoryStream())
             using(var w=new BinaryWriter(output,Encoding.UTF8,true))
             {
                 w.Write(SnapshotMagic);
+                w.Write(selected);
                 w.Write(s.Links.Length); w.Write(RawArray(s.Links));
                 w.Write(s.Modes.Length); w.Write(RawArray(s.Modes));
-                foreach(Link path in s.Links)
+                foreach(Display display in displays)
                 {
-                    string id=TargetInfo(path).Path;
+                    string id=display.TargetPath;
                     if(string.IsNullOrEmpty(id)) throw new InvalidOperationException(L.Text("Монитор не сообщил постоянный путь устройства.", "The monitor did not report a persistent device path."));
                     w.Write(id);
                 }
@@ -325,8 +371,12 @@ namespace RightPanel
                     throw new InvalidDataException(L.Text("Контрольная сумма снимка конфигурации неверна.", "The display configuration snapshot checksum is invalid."));
             using(var input=new BinaryReader(new MemoryStream(snapshot,0,end,false)))
             {
-                if(input.ReadInt32()!=SnapshotMagic) throw new InvalidDataException(L.Text("Неизвестный формат снимка CCD.", "Unknown CCD snapshot format."));
-                State s=new State {Links=ReadArray<Link>(input,MaxPaths), Modes=ReadArray<Mode>(input,MaxModes)};
+                int magic=input.ReadInt32();
+                if(magic!=SnapshotMagic && magic!=LegacyMagic) throw new InvalidDataException(L.Text("Неизвестный формат снимка CCD.", "Unknown CCD snapshot format."));
+                int selected=magic==LegacyMagic ? 0 : input.ReadInt32();
+                State s=new State {Selected=selected, Links=ReadArray<Link>(input,MaxPaths), Modes=ReadArray<Mode>(input,MaxModes)};
+                if(selected<0 || selected>=s.Links.Length || (magic==LegacyMagic && s.Links.Length!=1))
+                    throw new InvalidDataException(L.Text("Не удалось определить сохранённый монитор.", "Cannot identify saved monitor."));
                 s.Targets=new string[s.Links.Length];
                 for(int i=0;i<s.Targets.Length;++i) s.Targets[i]=input.ReadString();
                 if(input.BaseStream.Position!=end || s.Targets.Distinct(StringComparer.OrdinalIgnoreCase).Count()!=s.Links.Length)
@@ -381,19 +431,73 @@ namespace RightPanel
                 a.ClipWidth==b.ClipWidth && a.ClipHeight==b.ClipHeight && a.Rotation==b.Rotation &&
                 a.Scaling==b.Scaling && a.ScanLine==b.ScanLine && a.Cloned==b.Cloned;
         }
-        public static void Restore(byte[] snapshot) { Restore(snapshot,false); }
-        public static void Restore(byte[] snapshot,bool persist)
+        public static string SavedTarget(byte[] snapshot)
         {
             State saved=Decode(snapshot);
-            Rebind(saved,Query());
-            Display[] expected=Displays(saved);
-            saved.Set(Apply | (persist?Save:0));
-            Display[] actual=Read();
+            return saved.Targets[saved.Selected];
+        }
+
+        private static void CopySignal(State from,int src,State to,int dest)
+        {
+            Link a=from.Links[src], b=to.Links[dest];
+            if(!ValidMode(from,a.TargetIndex,2) || !ValidMode(to,b.TargetIndex,2))
+                throw new InvalidDataException("CCD target");
+            to.Modes[b.TargetIndex].Signal=from.Modes[a.TargetIndex].Signal;
+            to.Links[dest].Target.Refresh=a.Target.Refresh;
+            to.Links[dest].Target.Scanline=a.Target.Scanline;
+            to.Links[dest].Target.Scaling=a.Target.Scaling;
+        }
+
+        private static State PlanRestore(byte[] snapshot,bool rollback)
+        {
+            State saved=Decode(snapshot), live=Query();
+            string target=saved.Targets[saved.Selected];
+            int current=UniqueDisplay(Displays(live),target);
+            // An immediate rollback should also undo any temporary NVAPI changes.
+            // For a later restore (including 0.3.0), preserve the current neighbours.
+            if(rollback && saved.Targets.Length==live.Links.Length &&
+                live.Links.All(p=>saved.Targets.Contains(TargetInfo(p).Path,StringComparer.OrdinalIgnoreCase)))
+            {
+                Rebind(saved,live);
+                return saved;
+            }
+            Link old=saved.Links[saved.Selected], now=live.Links[current];
+            if(!ValidMode(saved,old.SourceIndex,1) || !ValidMode(saved,old.ImageIndex,3) ||
+                !ValidMode(live,now.SourceIndex,1) || !ValidMode(live,now.ImageIndex,3))
+                throw new InvalidDataException(L.Text("Недоступен исходный виртуальный режим.", "Original virtual mode unavailable."));
+            CopySignal(saved,saved.Selected,live,current);
+            Source source=saved.Modes[old.SourceIndex].Source;
+            ResizeDesktop(live,current,(int)source.Width,(int)source.Height);
+            live.Modes[now.SourceIndex].Source.Format=source.Format;
+            live.Modes[now.ImageIndex].Image=saved.Modes[old.ImageIndex].Image;
+            live.Targets=live.Links.Select(p=>TargetInfo(p).Path).ToArray();
+            live.Selected=current;
+            return live;
+        }
+
+        public static void Restore(byte[] snapshot,bool rollback,Action cleanup)
+        {
+            State plan=PlanRestore(snapshot,rollback);
+            Display[] expected=Displays(plan);
+            plan.Set(Apply | Save);
+            VerifyGeometry(expected,Read(),-1);
+            if(cleanup==null) return;
+            cleanup();
+            Rebind(plan,Query());
+            plan.Set(Apply | Save);
+            VerifyGeometry(expected,Read(),-1);
+        }
+
+        private static void VerifyGeometry(Display[] expected,Display[] actual,int skip)
+        {
+            if(actual.Length!=expected.Length)
+                throw new InvalidOperationException(L.Text("Состав мониторов изменился.", "Connected monitors changed."));
             foreach(Display wanted in expected)
             {
+                if(skip>=0 && wanted==expected[skip]) continue;
                 Display match=Array.Find(actual,d=>StringComparer.OrdinalIgnoreCase.Equals(d.TargetPath,wanted.TargetPath));
                 if(match==null || !SameGeometry(wanted,match))
-                    throw new InvalidOperationException(L.Text("Драйвер не подтвердил восстановление. Ожидалось: ", "The driver did not confirm restoration. Expected: ")+wanted+L.Text("; получено: ", "; received: ")+match);
+                    throw new InvalidOperationException(L.Text("Драйвер изменил параметры. Ожидалось: ", "Unexpected display settings. Expected: ")+wanted+L.Text("; получено: ", "; received: ")+match);
             }
         }
     }

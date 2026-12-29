@@ -32,7 +32,7 @@ namespace RightPanel
         {
             this.display = display;
             RefreshRate = (int)Math.Round(display.Hz);
-            Text = L.Text("Мастер настройки RightPanel","RightPanel setup wizard");
+            Text = L.Text("Мастер настройки RightPanel","RightPanel setup wizard")+" · "+display.Caption;
             BackColor = Theme.Canvas;
             ForeColor = Theme.Ink;
             Font = new Font("Segoe UI",10);
@@ -85,11 +85,27 @@ namespace RightPanel
             Render();
         }
 
+        internal static Screen ScreenFor(Display display)
+        {
+            return Array.Find(Screen.AllScreens,s=>StringComparer.OrdinalIgnoreCase.Equals(s.DeviceName,display.Device));
+        }
+
         private void Calibrate()
         {
             if (!FullscreenCalibration.CanMap(display) || page != Page.Area) return;
+            Screen screen;
+            try {
+                Display current=Ccd.SelectedDisplay(display.TargetPath);
+                screen=ScreenFor(current);
+                if(screen==null || !FullscreenCalibration.CanMap(current) ||
+                    current.SignalWidth!=display.SignalWidth || current.SignalHeight!=display.SignalHeight)
+                    throw new InvalidOperationException(L.Text("Режим изменился. Откройте мастер заново.","Display mode changed. Reopen the wizard."));
+            } catch(Exception ex) {
+                MessageBox.Show(this,ex.Message,Text,MessageBoxButtons.OK,MessageBoxIcon.Warning);
+                return;
+            }
             using (var calibration=new FullscreenCalibration(new Size(display.SignalWidth,display.SignalHeight),
-                SelectedRegion,Screen.FromControl(this)))
+                SelectedRegion,screen))
             {
                 if (calibration.ShowDialog(this) == DialogResult.OK)
                 {
@@ -97,16 +113,15 @@ namespace RightPanel
                     if (SelectedRegion.Width!=display.SignalWidth || SelectedRegion.Height!=display.SignalHeight)
                     {
                         page=Page.Review;
-                        PlaceReviewInSelection();
+                        PlaceReviewInSelection(screen);
                     }
                 }
             }
             Render();
         }
 
-        private void PlaceReviewInSelection()
+        private void PlaceReviewInSelection(Screen screen)
         {
-            var screen=Screen.FromControl(this);
             Rectangle bounds=screen.Bounds, working=screen.WorkingArea;
             Rectangle area=SelectedRegion;
             int x=bounds.Left+(int)Math.Round((area.Left+area.Width/2d)*bounds.Width/display.SignalWidth)-Width/2;
@@ -182,7 +197,7 @@ namespace RightPanel
                     page = Page.Trial;
                     Rectangle area = SelectedRegion;
                     if (await Run(delegate {
-                        Engine.StartTrial(area.X,area.Y,area.Width,area.Height,RefreshRate,display.SignalWidth,display.SignalHeight);
+                        Engine.StartTrial(display.TargetPath,area.X,area.Y,area.Width,area.Height,RefreshRate,display.SignalWidth,display.SignalHeight);
                     })) {
                         timer.Start();
                         ReadTrial();
@@ -249,7 +264,10 @@ namespace RightPanel
 
         private void CenterOnDesktop()
         {
-            var bounds = Screen.PrimaryScreen.WorkingArea;
+            Screen screen=null;
+            try { screen=ScreenFor(Ccd.SelectedDisplay(display.TargetPath)); }
+            catch(Exception ex) { DiagnosticLog.Failure("Wizard monitor unavailable",ex); }
+            var bounds = (screen ?? Screen.FromControl(this)).WorkingArea;
             Location = new Point(bounds.Left+Math.Max(0,(bounds.Width-Width)/2),bounds.Top+Math.Max(0,(bounds.Height-Height)/2));
         }
 
