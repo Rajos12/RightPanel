@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.5.0
+
+### Откаты NVIDIA в 16:9
+
+RightPanel может автоматически убрать чёрные поля в новых мгновенных повторах NVIDIA и задать формат показа 16:9. Функция экспериментальная и по умолчанию выключена.
+
+1. Скачайте **RightPanel.exe** из раздела **Assets**. Подтвердите режим экрана в RightPanel и выберите H.264 в настройках записи NVIDIA.
+2. Откройте **Откаты 16:9** внизу окна. Проверьте папку и включите **Заменять новые откаты NVIDIA на месте**.
+3. Оставьте RightPanel в трее. Сохраняйте повторы привычной комбинацией NVIDIA. Время обработки появится в диагностике.
+
+**Новые файлы заменяются без резервной копии.** RightPanel проверяет первый кадр и область монитора. Он меняет параметры показа H.264 и MP4, сохраняя исходные видео и звук, имя файла и метки NVIDIA. FFmpeg устанавливать не нужно.
+
+Поддерживаются совместимые записи H.264 `*.DVR.mp4` в выбранной папке и её подпапках. На тёмных сценах определение полей может ошибаться. Некоторые проигрыватели игнорируют настройки обрезки и пропорций. Длительность записи по-прежнему задаёт NVIDIA.
+
+### NVIDIA replays in 16:9
+
+RightPanel can now remove black borders caused by a shifted desktop and set a 16:9 display aspect ratio for new NVIDIA Instant Replays. This experimental feature is off by default.
+
+1. Download **RightPanel.exe** under **Assets**. Confirm a display mode in RightPanel and select H.264 in NVIDIA capture settings.
+2. Open **Replays 16:9** at the bottom of the window, check the recording folder and enable **Replace new NVIDIA replays in place**.
+3. Leave RightPanel in the tray and use your usual NVIDIA replay shortcut. Diagnostics shows processing time.
+
+**New files are replaced in place without a backup.** RightPanel checks the first frame against the monitor region. It updates H.264 and MP4 display parameters while preserving video and audio samples, filenames and NVIDIA tags. No FFmpeg installation is required.
+
+Supports compatible H.264 `*.DVR.mp4` recordings in the selected folder and its subfolders. Dark scenes can confuse border detection. Some players ignore crop or aspect ratio flags. NVIDIA still controls the recording duration.
+
+Windows 11 x64 · .NET Framework 4.8 · NVIDIA GPU · Unsigned executable
+
 ## 0.4.0
 
 - Choose **Monitor** in the main window to adjust one screen on an extended Windows desktop. The preview, refresh rate, full-screen calibration and confirmation window follow your selection.

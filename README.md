@@ -4,7 +4,7 @@
 
 RightPanel fits the Windows desktop into the part of a damaged monitor you can still see. Mark the usable area directly on your monitor with the full-screen setup wizard, try the new mode, and confirm it within 15 seconds. If the trial expires, RightPanel attempts to restore the previous display settings.
 
-[**Download RightPanel 0.4.0**](https://github.com/Rajos12/RightPanel/releases/tag/v0.4.0) · [Changelog](CHANGELOG.md)
+[**Download RightPanel 0.5.0 for Windows x64**](https://github.com/Rajos12/RightPanel/releases/download/v0.5.0/RightPanel.exe) · [Release notes](https://github.com/Rajos12/RightPanel/releases/tag/v0.5.0) · [Changelog](CHANGELOG.md)
 
 **Requirements.** Windows 11 x64, .NET Framework 4.8 and an NVIDIA GPU with a compatible driver. Use Extend for multiple displays. The executable is unsigned.
 
@@ -31,9 +31,9 @@ Captured from the application with simulated display readings.
 
 RightPanel remembers your language, accent color and saved profiles. Closing the window hides it in the system tray. Autostart is optional. The app refuses to overwrite an existing NVIDIA custom mode with the requested dimensions.
 
-## NVIDIA replays in 16:9 (experimental build)
+## NVIDIA replays in 16:9 (experimental)
 
-Use the executable built from this branch. The 0.4.0 release does not include this feature.
+New in 0.5.0. This option is off by default. It corrects black borders caused by a shifted desktop.
 
 1. Confirm a RightPanel mode. Enable NVIDIA Instant Replay with H.264.
 2. Open **Replays 16:9** at the bottom of the window, check the recording folder and enable **Replace new NVIDIA replays in place**. The tray also has a toggle.
