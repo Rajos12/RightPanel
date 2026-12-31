@@ -186,6 +186,11 @@ namespace RightPanel
         private readonly Dictionary<string,int[]> saved = new Dictionary<string,int[]>(StringComparer.OrdinalIgnoreCase);
         private readonly MonitorPreview preview = new MonitorPreview();
         private readonly CheckBox startup = new CheckBox();
+        private readonly MaterialButton replayButton=Theme.Button("",ButtonStyle.Text);
+        private readonly ToolStripMenuItem replayTray=new ToolStripMenuItem();
+        private readonly ContextMenuStrip replayMenu=new ContextMenuStrip();
+        private Replays replays;
+        private string replayFolder;
         private readonly Label actual = Theme.Label("",Theme.Ink,9.5f);
         private readonly Label signal = Theme.Label("",Theme.Muted,9f);
         private readonly Label note = Theme.Label("",Theme.Muted,9f);
@@ -321,6 +326,13 @@ namespace RightPanel
             icon.Icon = panelIcon;
             var openItem = menu.Items.Add("",null,delegate { Reveal(); });
             var setupItem = menu.Items.Add("",null,delegate { Reveal(); OpenWizard(); });
+            menu.Items.Add(replayTray);
+            replayTray.Click+=delegate { ToggleReplays(); };
+            try {
+                replayFolder=Replays.SavedFolder();
+                if(Replays.Auto) ConfigureReplays(true,replayFolder,false);
+            } catch(Exception ex) { Notice(ex.Message); }
+            Translate(UpdateReplays);
             var restoreItem = menu.Items.Add("",null,delegate { Emergency(); });
             menu.Items.Add(new ToolStripSeparator());
             var quitItem = menu.Items.Add("",null,delegate { quitting = true; Close(); });
@@ -529,7 +541,15 @@ namespace RightPanel
             layout.Controls.Add(actions,0,5);
             startup.Dock = DockStyle.Fill; startup.AutoSize = true;
             startup.CheckedChanged += delegate { SetStartup(); };
-            layout.Controls.Add(startup,0,6);
+            var options=Columns(2);
+            options.ColumnStyles[0].Width=64;
+            options.ColumnStyles[1].Width=36;
+            startup.Margin=Padding.Empty;
+            options.Controls.Add(startup,0,0);
+            replayButton.Margin=Padding.Empty;
+            replayButton.Click+=delegate { ShowReplayMenu(); };
+            options.Controls.Add(replayButton,1,0);
+            layout.Controls.Add(options,0,6);
             var footer = Columns(2);
             footer.ColumnStyles[0].Width = 64;
             footer.ColumnStyles[1].Width = 36;
@@ -559,6 +579,70 @@ namespace RightPanel
             };
             UpdateHotkey();
             Notice(delegate { return L.Text("Пробный режим требует подтверждения в течение 15 секунд.","Confirm the trial within 15 seconds to keep the new mode."); });
+        }
+
+        private void UpdateReplays()
+        {
+            bool on=replays!=null;
+            replayTray.Checked=on;
+            replayTray.Text=L.Text("Откаты NVIDIA в 16:9","NVIDIA replays in 16:9");
+            replayButton.Text=L.Text("Откаты 16:9 · ","Replays 16:9 · ")+
+                (on ? L.Text("вкл.","on") : L.Text("выкл.","off"))+" ▾";
+            tips.SetToolTip(replayButton,L.Text("Исправлять новые откаты NVIDIA на месте","Fix new NVIDIA replays in place"));
+        }
+
+        private void ConfigureReplays(bool enabled,string folder,bool persist)
+        {
+            Replays next=null;
+            try {
+                if(enabled) {
+                    next=new Replays();
+                    next.Status+=delegate(string message) {
+                        if(IsHandleCreated && !IsDisposed) {
+                            try { BeginInvoke(new Action(delegate { if(!IsDisposed && replays==next) Notice(message); })); }
+                            catch(InvalidOperationException) {}
+                        }
+                    };
+                    next.Start(folder);
+                }
+                if(persist) Replays.Save(enabled,folder);
+            } catch {
+                if(next!=null) next.Dispose();
+                throw;
+            }
+            if(replays!=null) replays.Dispose();
+            replays=next;
+            replayFolder=folder;
+            UpdateReplays();
+            Notice(enabled ? L.Text("Новые откаты NVIDIA будут заменены на месте.","New NVIDIA replays will be replaced in place.")
+                           : L.Text("Автообработка откатов выключена.","Replay processing is off."));
+        }
+
+        private void ToggleReplays()
+        {
+            try { ConfigureReplays(replays==null,replayFolder ?? Replays.DefaultFolder(),true); }
+            catch(Exception ex) { ShowError(ex.Message); }
+        }
+
+        private void ShowReplayMenu()
+        {
+            while(replayMenu.Items.Count>0) replayMenu.Items[0].Dispose();
+            replayMenu.BackColor=Theme.Surface;
+            replayMenu.ForeColor=Theme.Ink;
+            var toggle=new ToolStripMenuItem(L.Text("Заменять новые откаты NVIDIA на месте · 16:9",
+                "Replace new NVIDIA replays in place · 16:9")) { Checked=replays!=null };
+            toggle.Click+=delegate { ToggleReplays(); };
+            replayMenu.Items.Add(toggle);
+            replayMenu.Items.Add(L.Text("Папка записей…","Recording folder…"),null,delegate {
+                using(var dialog=new FolderBrowserDialog { SelectedPath=replayFolder ?? "",ShowNewFolderButton=false,
+                    Description=L.Text("Папка NVIDIA с записями игр и рабочего стола","NVIDIA game and desktop recording folder") }) {
+                    if(dialog.ShowDialog(this)!=DialogResult.OK) return;
+                    try { ConfigureReplays(replays!=null,dialog.SelectedPath,true); }
+                    catch(Exception ex) { ShowError(ex.Message); }
+                }
+            });
+            replayMenu.Items.Add(new ToolStripMenuItem((replayFolder ?? "").Replace("&","&&")) { Enabled=false });
+            replayMenu.Show(replayButton,new Point(0,replayButton.Height));
         }
 
         private Control CreatePalette()
@@ -1055,6 +1139,8 @@ namespace RightPanel
         protected override void Dispose(bool disposing)
         {
             if(disposing) {
+                if(replays!=null) replays.Dispose();
+                replayMenu.Dispose();
                 tick.Dispose(); tips.Dispose(); icon.Visible=false; icon.Dispose(); menu.Dispose(); profileMenu.Dispose(); displayMenu.Dispose(); panelIcon.Dispose();
             }
             base.Dispose(disposing);

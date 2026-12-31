@@ -31,6 +31,20 @@ Captured from the application with simulated display readings.
 
 RightPanel remembers your language, accent color and saved profiles. Closing the window hides it in the system tray. Autostart is optional. The app refuses to overwrite an existing NVIDIA custom mode with the requested dimensions.
 
+## NVIDIA replays in 16:9 (experimental build)
+
+Use the executable built from this branch. The 0.4.0 release does not include this feature.
+
+1. Confirm a RightPanel mode. Enable NVIDIA Instant Replay with H.264.
+2. Open **Replays 16:9** at the bottom of the window, check the recording folder and enable **Replace new NVIDIA replays in place**. The tray also has a toggle.
+3. Keep RightPanel running and use the usual NVIDIA save shortcut. Diagnostics logs processing time.
+
+**Replacements do not keep a backup.** RightPanel watches new `*.DVR.mp4` files in the chosen folder and its subfolders, including files moved there. It does not scan existing clips on startup. It checks NVIDIA metadata, the active monitor region and dark borders in the first frame. Dark scenes and games with their own borders can lead to skipped clips or incorrect cropping.
+
+RightPanel changes the H.264 cropping window and the pixel aspect ratio in both H.264 and MP4. It preserves encoded video and audio samples, the path and NVIDIA tags. Requires progressive 4:2:0 AVC with a trailing `moov` box and a Windows Media Foundation decoder. Display aspect is 16:9 even when file properties show different pixel dimensions. Players may ignore these flags. Missing footage, clipped elements and misplaced cursors cannot be recovered.
+
+Run `tests\run.ps1` for geometry, border and AVC tests. Pass `-Clips` with paths to original NVIDIA AVC recordings from a 1881 × 1080 desktop at X=679 on a 2560 × 1080 signal for optional file tests on temporary copies.
+
 ## Test results and limitations
 
 - Tested on a GeForce GTX 1650, C30SK PRO, Windows 11 and HDMI at 180 Hz. Windows reported 1881 × 1080 logical and 2560 × 1080 physical, with the desktop image region at X=679. Physical pixel placement was not independently measured.
